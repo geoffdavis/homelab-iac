@@ -75,6 +75,22 @@
       loop_control:
         loop_var: _page_num
 
+    - name: "Assert NetBox pagination terminated (didn't hit the page cap)"
+      # Otherwise reservations on the unread pages would be silently left out
+      # of every run while the role reported success.
+      ansible.builtin.assert:
+        that:
+          - unifi_network_ip_reservation__netbox_next_url | default('', true) | length == 0
+        fail_msg: >-
+          NetBox still had more status=dhcp addresses after
+          unifi_network_ip_reservation_netbox_max_pages
+          ({{ unifi_network_ip_reservation_netbox_max_pages }}) pages of
+          {{ unifi_network_ip_reservation_netbox_page_limit }}. Raise
+          unifi_network_ip_reservation_netbox_max_pages (or
+          _netbox_page_limit) so every reservation is read; nothing was
+          changed on the controller.
+        quiet: true
+
     - name: "Resolve MAC for each NetBox address"
       ansible.builtin.include_tasks: resolve_mac.yml
       loop: "{{ unifi_network_ip_reservation__netbox_results }}"
