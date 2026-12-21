@@ -31,9 +31,8 @@ unifi_network_ip_reservation_creds_password_field: "password"
 # unifi_network_ip_reservation_netbox_url: required when unifi_network_ip_reservation_enabled is true; set in inventory.
 unifi_network_ip_reservation_netbox_validate_certs: true
 
-# Read-only NetBox API token, 1Password-sourced. Deliberately a
-# *separate* 1Password item from netbox_import_udm_state's backfill
-# token — that one is write-scoped; this role only ever reads.
+# Read-only NetBox API token, 1Password-sourced. Never a write-scoped
+# token: this role only ever reads NetBox.
 #
 # Use a read-only (write_enabled=false) token of an active service
 # account. A token belonging to an inactive user (e.g. a disabled local

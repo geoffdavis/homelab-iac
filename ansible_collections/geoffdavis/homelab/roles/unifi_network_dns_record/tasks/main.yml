@@ -186,10 +186,9 @@
       become: false
       when: unifi_network_dns_record_source == 'netbox'
 
-    # Resolve the netbox-dns zone by NAME rather than hardcoding its id
-    # (unlike netbox_import_udm_dns_records's defaults, which hardcode
-    # a zone id for the one-shot backfill) — this is the ongoing sync,
-    # so a portable-by-name lookup here means pointing a second host at
+    # Resolve the netbox-dns zone by NAME rather than hardcoding its id:
+    # this is an ongoing sync, so a portable-by-name lookup here means
+    # pointing a second host at
     # a second zone never requires hunting up its numeric id by hand.
     # Verified against the live API: GET .../zones/?name=<name> filters
     # correctly and returns exactly one match for a real zone name.

@@ -39,8 +39,6 @@ collection.
 | `geoffdavis.homelab.dns_external_dns_owned_keys` | Names owned by external-dns, decoded from its TXT registry |
 | `geoffdavis.homelab.dns_exclude_owned` | Drop records whose key is in an exclusion list |
 | `geoffdavis.homelab.dns_orphans` | Records present only on the UDM (key + type identity) |
-| `geoffdavis.homelab.udm_reservation_backfill_plan` | Plan the NetBox writes that mirror the UDM's fixed-IP clients |
-| `geoffdavis.homelab.udm_dhcp_range_plan` | Plan NetBox IP ranges for the UDM's DHCP pools |
 
 Unit tests are in `tests/unit/plugins/filter/` (`ansible-test units`).
 

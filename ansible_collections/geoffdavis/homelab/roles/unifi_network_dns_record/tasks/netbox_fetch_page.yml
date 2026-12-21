@@ -9,9 +9,7 @@
 #
 # Bearer auth + explicit Host header, NOT the v1 "Token <token>" header
 # unifi_network_ip_reservation's copy of this file uses — this is the
-# live-verified combo (matches
-# netbox_import_udm_state's / netbox_import_udm_dns_records's
-# reconcile_one.yml).
+# combination verified against the live API.
 - name: "Fetch one netbox-dns Record page"
   ansible.builtin.uri:
     url: "{{ unifi_network_dns_record__netbox_next_url }}"

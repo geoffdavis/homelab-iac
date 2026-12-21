@@ -208,8 +208,7 @@ def test_transform_wildcard_record_uses_fqdn_directly():
 
 
 def test_transform_status_is_plain_string_not_nested_choice():
-    """The exact bug netbox_import_udm_dns_records's reconcile_one.yml
-    hit live: netbox-dns Record.status serializes as a plain string
+    """netbox-dns Record.status serializes as a plain string
     ("active"), unlike ipam.IPAddress.status's nested {value, label}
     shape. A record whose status is anything other than the literal
     string "active" (e.g. "inactive") must map to enabled=False without
