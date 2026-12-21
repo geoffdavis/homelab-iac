@@ -12,7 +12,9 @@
   `dns_orphans`; `netbox_reservations`: `udm_reservation_backfill_plan`,
   `udm_dhcp_range_plan`) with their unit tests, on documentation addresses.
 - Add `netbox_status_gate`, a role form of the shared NetBox status gate
-  (previously a task file imported by playbooks).
+  (previously a task file imported by playbooks). It reads the declared
+  option `netbox_status_gate_status`, not the ambient `status`; map it in
+  inventory (`"{{ status | default(none) }}"`).
 - Add `freeipa_rsyslog` and `cloudflare_tunnel_ingress`. Both gain
   `meta/argument_specs.yml`. Now required, no longer defaulted to the
   author's values: `freeipa_rsyslog_target`,

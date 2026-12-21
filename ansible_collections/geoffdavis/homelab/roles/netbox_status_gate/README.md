@@ -13,10 +13,20 @@ using the only signal available before connecting: the device `status` the
 - **Allowlist:** only `active` and `staged` are targeted. Any other or
   future status (`planned`, `failed`, `inventory`, `decommissioning`, …) is
   skipped, never targeted by accident.
-- **`status.value`, not `status`:** the inventory plugin delivers status as
-  NetBox's nested `{value, label}` dict, even with `plurals: false`.
+- **`{value, label}` or a string:** the inventory plugin delivers status as
+  NetBox's nested `{value, label}` dict, even with `plurals: false`; the gate
+  reads `.value` from a dict and accepts a plain string too.
 - **No status, no skip:** hosts from a static inventory carry no `status`,
-  so the gate leaves them alone instead of failing.
+  so the option is null and the gate leaves them alone instead of failing.
+
+## Input
+
+The role reads one option, `netbox_status_gate_status`. Map the inventory
+plugin's `status` into it once, for example in `group_vars/all.yml`:
+
+```yaml
+netbox_status_gate_status: "{{ status | default(none) }}"
+```
 
 ## Usage
 

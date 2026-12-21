@@ -7,4 +7,13 @@ argument_specs:
         Ends the play for any host whose NetBox device status is set and is
         neither active nor staged. Hosts with no status (static inventory)
         are left alone. Use it from pre_tasks with gather_facts false.
-    options: {}
+    options:
+      netbox_status_gate_status:
+        type: raw
+        description:
+          - >-
+            The host's NetBox device status: the {value, label} dict that
+            netbox.netbox.nb_inventory puts in host vars as `status`, or a
+            plain string. Map it once in inventory, e.g. in group_vars/all:
+            netbox_status_gate_status: "{{ status | default(none) }}".
+          - Unset or null means no status is known, and the host is never skipped.
