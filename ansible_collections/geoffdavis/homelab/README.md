@@ -15,6 +15,7 @@ collection.
 | Role | Does |
 |---|---|
 | [`cloudflare_tunnel_ingress`](roles/cloudflare_tunnel_ingress/README.md) | Keeps a host's Cloudflare Tunnel ingress rules in sync with inventory (controller-side) |
+| [`console_server`](roles/console_server/README.md) | Serial console server: conserver + ttyd behind nginx with Authelia SSO, FreeIPA enrolment, break-glass port |
 | [`debian_autopatch`](roles/debian_autopatch/README.md) | unattended-upgrades on Debian-family hosts, with held packages and a reboot when one is required |
 | [`freeipa_autopatch`](roles/freeipa_autopatch/README.md) | Security-only dnf-automatic, daily netbird upgrade and a per-site staggered reboot on FreeIPA replica VMs |
 | [`freeipa_rsyslog`](roles/freeipa_rsyslog/README.md) | Forwards FreeIPA replica journals to a syslog catcher (RFC5424/TCP) and pins UTC |
