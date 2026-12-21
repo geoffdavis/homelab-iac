@@ -5,7 +5,8 @@ Shows whether capture is running and current, the Wi-Fi link, the
 wifi-watchdog's last action and the box's health. Refreshes every 5 s.
 Button A (top, GPIO23) toggles the backlight; button B (GPIO24) refreshes now.
 
-Managed by home-iac (ansible/roles/zigbee_sniffer_display); edit it there.
+Managed by the geoffdavis.homelab.zigbee_sniffer_display Ansible role; edit it
+there, not on the host.
 """
 
 import os

@@ -15,7 +15,7 @@ if ! needs-restarting -r; then
 fi
 
 # No reboot needed, but a service restart may be. On 2026-11-17
-# dnf-automatic updated tomcat9 under ipa-sdg's running Dogtag; Tomcat
+# dnf-automatic updated tomcat9 under a replica's running Dogtag; Tomcat
 # reloaded the CA webapp against the new jars, the reload failed, and the
 # CA (the realm's renewal master) answered 404 for three weeks while systemd
 # and the JVM both looked healthy. `needs-restarting -s` would not have

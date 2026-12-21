@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ipa-healthcheck -> node_exporter textfile metrics.
 
-Installed by the freeipa_metrics role (ugreen-nas-compose); run by
+Installed by the geoffdavis.homelab.freeipa_metrics role; run by
 ipa-healthcheck-metrics.timer. Emits severity counts, one bounded series
 per non-SUCCESS check, and the minimum cert-days-remaining seen in any
 check's kw (the classic silent IPA killer). Atomic tmp+rename write so
