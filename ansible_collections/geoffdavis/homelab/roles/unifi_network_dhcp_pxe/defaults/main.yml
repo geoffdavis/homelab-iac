@@ -9,13 +9,12 @@
 # Steady-state convergence: GET network config → diff against desired
 # dhcpd_boot_* fields → PUT only on drift. Re-runs report changed=0.
 #
-# Mirrors the cloudflare_tunnel_ingress role's structure (the existing
-# controller-side API-reconciliation pattern in this repo). See that
-# role's README for the design rationale.
+# Mirrors the cloudflare_tunnel_ingress role's structure (the
+# controller-side API-reconciliation pattern in this collection).
 
 # Opt-in per host. Default false so non-PXE-serving hosts inherit a
-# no-op. Flipped to true in host_vars on the host that serves PXE
-# (nas-sdg, which runs the netbootxyz TFTP server via nix-personal).
+# no-op. Flip to true in host_vars on the host that serves PXE (the
+# one running the TFTP server, e.g. netboot.xyz).
 unifi_network_dhcp_pxe_enabled: false
 
 # Controller base URL. UDM Pro typically serves the Network app at
@@ -51,9 +50,8 @@ unifi_network_dhcp_pxe_target_network_names: []
 
 # 1Password lookup for the controller's admin credentials. The role
 # expects a single item with `username` + `password` fields (the
-# default 1P "Login" item shape covers this). Vault name follows the
-# cloudflare_tunnel_ingress convention — controller-side automation
-# credentials live in "Automation".
+# default 1P "Login" item shape covers this). Point
+# unifi_network_dhcp_pxe_creds_op_item / _creds_op_vault at it.
 #
 # Create the item once with read-only access via UniFi's local-admin
 # UI: Settings → Admins & Users → Create New Admin → Role "Limited
@@ -65,7 +63,7 @@ unifi_network_dhcp_pxe_creds_username_field: "username"
 unifi_network_dhcp_pxe_creds_password_field: "password"
 
 # PXE values. next_server has no default — set it in host_vars to the IP
-# serving TFTP (nas-sdg's bond0/br0 alias). boot_filename defaults to the
+# serving TFTP. boot_filename defaults to the
 # UEFI variant; override with netboot.xyz.kpxe for legacy BIOS clients.
 unifi_network_dhcp_pxe_next_server: ""
 unifi_network_dhcp_pxe_boot_filename: "netboot.xyz.efi"

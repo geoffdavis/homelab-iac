@@ -2,8 +2,8 @@
 # resolve_mac.yml — for one NetBox IP-address result (unifi_network_ip_reservation__ip, loop
 # var from main.yml), resolve the MAC address a DHCP reservation needs.
 #
-# THE DESIGN QUESTION THIS ANSWERS (spec Design section, plan Task 5
-# Step 2): NetBox's ipam.IPAddress objects carry no MAC field of their
+# THE DESIGN QUESTION THIS ANSWERS: NetBox's ipam.IPAddress objects
+# carry no MAC field of their
 # own. A MAC lives on the Interface (dcim.Interface) or VMInterface
 # (virtualization.VMInterface) the address is assigned to, via
 # IPAddress.assigned_object (a generic FK, surfaced as
@@ -12,15 +12,12 @@
 # per-address GET against the resolved interface endpoint rather than
 # trying to read a MAC off the IP-address object directly.
 #
-# A second wrinkle, specific to the NetBox version this fleet runs
-# (v4.6, hosts/nas-sdg/apps/netbox.nix): NetBox 4.2 moved MAC addresses
+# A second wrinkle, on NetBox 4.2+: NetBox 4.2 moved MAC addresses
 # off Interface.mac_address (a plain CharField pre-4.2) onto a dedicated
 # dcim.MACAddress object, referenced via Interface.primary_mac_address.
 # Both dcim.Interface and virtualization.VMInterface still expose a
 # `mac_address` convenience field mirroring primary_mac_address in
-# NetBox's current REST API docs, but this has NOT been confirmed
-# against a live instance (NetBox was unreachable with the token
-# available when this role was written — see the role README). This
+# NetBox's current REST API docs. This
 # task reads both `mac_address` and `primary_mac_address.mac_address`,
 # preferring whichever is populated, so it tolerates either shape
 # instead of assuming one.

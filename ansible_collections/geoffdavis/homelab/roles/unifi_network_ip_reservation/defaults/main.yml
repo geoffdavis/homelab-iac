@@ -2,12 +2,9 @@
 # unifi_network_ip_reservation: push NetBox `status=dhcp` IP addresses to
 # the UDM Pro / UniFi Network controller's DHCP fixed-reservation list.
 #
-# NEW role — home-iac issue tracking geoffdavis/ugreen-nas-compose#250 /
-# docs/superpowers/specs/2026-08-21-netbox-udm-sync-design.md. Before this
-# role, static IP assignment was 100% manual, UDM-UI-only: neither this
-# repo's other unifi_network_* roles nor the ugreen-nas-compose originals
-# touch per-host DHCP reservations. Closes the pacificbeach-style "what's
-# free on this VLAN" gap the spec's Why section describes.
+# None of the other unifi_network_* roles touch per-host DHCP
+# reservations; without this role, fixed IPs are set by hand in the UDM
+# UI and NetBox can't answer "what's free on this VLAN" reliably.
 #
 # Runs entirely controller-side (delegate_to: localhost), same auth
 # pattern as unifi_network_dns_record / unifi_network_port_forward.
@@ -36,38 +33,32 @@ unifi_network_ip_reservation_netbox_validate_certs: true
 
 # Read-only NetBox API token, 1Password-sourced. Deliberately a
 # *separate* 1Password item from netbox_import_udm_state's backfill
-# token (Task 2) — that one is write-scoped; this role only ever reads.
-# See the design doc's Credentials section.
+# token — that one is write-scoped; this role only ever reads.
 #
-# 2026-11-18: was "nas-sdg netbox" / api_token, which belongs to NetBox's
-# local `admin` account. That account is deliberately inactive (see
-# nix-personal hosts/nas-sdg/apps/netbox.nix), so the token answered
-# "User inactive". Now a read-only (write_enabled=false) v2 token of the
-# `ansible` service account, minted for this role.
+# Use a read-only (write_enabled=false) token of an active service
+# account. A token belonging to an inactive user (e.g. a disabled local
+# `admin`) is rejected with "User inactive".
 # unifi_network_ip_reservation_netbox_creds_op_item: required when unifi_network_ip_reservation_enabled is true; set in inventory.
 # unifi_network_ip_reservation_netbox_creds_op_vault: required when unifi_network_ip_reservation_enabled is true; set in inventory.
 unifi_network_ip_reservation_netbox_creds_token_field: "token"
 
-# Only IP addresses whose containing prefix carries this NetBox tag are
-# considered "tracked" (spec Design: "Reads NetBox status=dhcp IP
-# addresses for tracked prefixes"). Keeps a bare status=dhcp query from
-# reserving addresses on prefixes this role was never meant to manage
-# (WAN allocations, other sites' ranges before review, etc). Empty
+# Only IP addresses that themselves carry this NetBox tag are considered
+# "tracked": the query adds &tag=<tag> to /api/ipam/ip-addresses/, which
+# filters on the address's own tags (not its prefix's). Keeps a bare
+# status=dhcp query from reserving addresses this role was never meant to
+# manage (WAN allocations, other sites' ranges before review, etc). Empty
 # string disables the tag filter entirely — not the default, since an
 # untagged query against a populated NetBox would try to reserve
-# everything status=dhcp fleet-wide on the first run.
+# everything status=dhcp on the first run.
 unifi_network_ip_reservation_netbox_tag: "unifi-managed"
 unifi_network_ip_reservation_netbox_page_limit: 200
 unifi_network_ip_reservation_netbox_max_pages: 20
 
 # NetBox 4.2+ moved MAC addresses off Interface.mac_address (a plain
 # CharField pre-4.2) onto a dedicated dcim.MACAddress object, referenced
-# from Interface.primary_mac_address. NetBox v4.6 (the version this
-# fleet runs, hosts/nas-sdg/apps/netbox.nix) keeps `mac_address` as a
-# read/write convenience field on Interface/VMInterface that mirrors
-# primary_mac_address, but this has not been confirmed against a live
-# instance (NetBox is unreachable with the token available this
-# session — see the role README). The interface-resolution task reads
-# both `mac_address` and `primary_mac_address.mac_address`, preferring
-# whichever is populated, rather than assuming one — confirm live before
-# trusting this fully.
+# from Interface.primary_mac_address. NetBox's REST API docs show
+# `mac_address` kept as a read/write convenience field on
+# Interface/VMInterface that mirrors primary_mac_address. The
+# interface-resolution task reads both `mac_address` and
+# `primary_mac_address.mac_address`, preferring whichever is populated,
+# rather than assuming one.

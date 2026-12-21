@@ -41,7 +41,7 @@
 # about: project the live record down to our keys and compare dicts.
 # (Not `.items() | difference(dict2items)` — tuples never equal
 # {key,value} dicts, which reads as permanent drift and a PUT every
-# run; live finding 2026-07-08.)
+# run.)
 # Always set (no `when:`): set_fact persists across loop iterations, so
 # skipping this on state=absent would leak the PREVIOUS item's verdict
 # into this item's debug output.

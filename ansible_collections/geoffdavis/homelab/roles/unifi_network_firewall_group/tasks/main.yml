@@ -40,7 +40,15 @@
           - (unifi_network_firewall_group_groups | selectattr('group_type', 'undefined') | list | length) == 0
           - (unifi_network_firewall_group_groups | map(attribute='group_type')
              | reject('in', ['address-group', 'ipv6-address-group', 'port-group']) | list | length) == 0
-          - (unifi_network_firewall_group_groups | rejectattr('state', 'defined') | selectattr('members', 'undefined') | list | length) == 0
+          # members is required unless state is absent; an explicit
+          # state: present without members must fail here, not empty the
+          # group on the controller.
+          # (Two terms: rejectattr on `state` fails for groups without one.)
+          - ((unifi_network_firewall_group_groups | selectattr('members', 'undefined')
+              | rejectattr('state', 'defined') | list | length)
+             + (unifi_network_firewall_group_groups | selectattr('members', 'undefined')
+              | selectattr('state', 'defined') | rejectattr('state', 'equalto', 'absent')
+              | list | length)) == 0
           - (unifi_network_firewall_group_groups | map(attribute='name') | unique | list | length)
             == (unifi_network_firewall_group_groups | length)
         fail_msg: |
@@ -103,9 +111,7 @@
     # skips non-GET requests under --check, but ALSO skips a plain GET
     # unless forced. Without this, --check crashes reconcile_one.yml
     # (unifi_network_firewall_group__existing.json doesn't exist on the empty skip-stub result)
-    # before it ever gets to compute a diff — found live during home-iac
-    # migration Task 1 Step 6 dry-run verification (see
-    # docs/superpowers/plans/2026-08-21-netbox-udm-sync.md); the read
+    # before it ever gets to compute a diff. The read
     # itself changes nothing on the controller, so forcing it through in
     # check mode is safe.
     - name: "GET current firewall groups"

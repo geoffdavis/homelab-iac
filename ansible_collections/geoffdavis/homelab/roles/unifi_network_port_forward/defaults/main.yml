@@ -40,9 +40,9 @@ unifi_network_port_forward_creds_password_field: "password"
 #   log:       bool    — default false
 #   state:     string  — "present" (default) or "absent"
 #
-# Example — pin the netbird WireGuard port forward for nas-sdg:
+# Example — pin a WireGuard port forward to host-a:
 #   unifi_network_port_forward_rules:
-#     - name: netbird-nas-sdg
+#     - name: wireguard-host-a
 #       proto: udp
 #       src: any
 #       dst_port: "51820"

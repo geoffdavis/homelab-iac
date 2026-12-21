@@ -1,10 +1,9 @@
 ---
-# freeipa_metrics — runs ON the FreeIPA replica VMs (ipa_replicas group).
-# Exposes node_exporter on :9100 (reachable ONLY over the netbird overlay:
-# wt0 sits in firewalld's `trusted` zone while enp1s0 stays in `public`,
-# which blocks 9100 — verified live 2026-07-08, no firewall change needed)
-# plus ipa-healthcheck results as textfile metrics. Scraped by the
-# nas-sdg VictoriaMetrics hub (nix-personal#153 Phase 3).
+# freeipa_metrics — runs ON the FreeIPA replica VMs. Exposes node_exporter
+# on :9100, meant to be reachable only over the netbird overlay (wt0 in
+# firewalld's `trusted` zone, the LAN interface in `public`, which blocks
+# 9100; no firewall change is made), plus ipa-healthcheck and netbird
+# results as textfile metrics for a Prometheus-compatible hub to scrape.
 
 - name: Create node_exporter system user
   become: true

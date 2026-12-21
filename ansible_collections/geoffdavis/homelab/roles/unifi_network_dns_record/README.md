@@ -1,191 +1,155 @@
 # unifi_network_dns_record
 
-Idempotent management of static DNS records on a UDM Pro / UniFi
-Network controller via the REST API. Runs entirely controller-side
-(`delegate_to: localhost`).
+Keeps static DNS records on a UniFi Network controller in sync with a
+desired list. The list comes either from inventory (`static` source) or
+from the NetBox `netbox-dns` plugin (`netbox` source). Typical use is a
+stable alias such as `syslog.home.example.net` whose target can move
+without reconfiguring every client.
 
-Mirrors the [`unifi_network_port_forward`](../unifi_network_port_forward/README.md)
-role's structure: same UDM cookie + CSRF auth flow, same GET→diff→mutate
-pattern, same 1Password credential convention.
+## How it works
 
-## Motivation
+Every task runs on the control node (`delegate_to: localhost`). The role
+never connects to the inventory host.
 
-Publishes stable names in the UDM-authoritative internal zone
-(`home.example.net`) for services whose backing host may move —
-e.g. the central syslog endpoint (`syslog.home.example.net` →
-VictoriaLogs on nas-sdg). LAN senders keep pointing at the alias; a
-host move is a one-line record change here instead of a fleet-wide
-client reconfiguration.
+1. Asserts the required settings, that the source is `static` or `netbox`,
+   and (for `static`) the shape of the records list.
+2. Reads the controller login from 1Password and logs in with
+   `POST /api/auth/login`, keeping the session cookie and the
+   `X-CSRF-Token` response header for every later call.
+3. Lists the site's static DNS records once.
+4. Builds the desired list (see "Sources"), then reconciles each record.
+5. Logs out (best effort; a failed logout is ignored).
 
-## Credentials
+Static DNS lives under the v2 API:
 
-Shares the same 1Password item as the other `unifi_network_*` roles —
-vault `Automation`, item `UniFi UDM Pro (ansible)`, fields `username` +
-`password`. A single UniFi "Limited Admin" account covers all three
-roles.
+| Method | Path | Use |
+| --- | --- | --- |
+| `GET` | `/proxy/network/v2/api/site/<site>/static-dns` | List records |
+| `POST` | `/proxy/network/v2/api/site/<site>/static-dns` | Create |
+| `PUT` | `/proxy/network/v2/api/site/<site>/static-dns/<_id>` | Update (body includes `_id`) |
+| `DELETE` | `/proxy/network/v2/api/site/<site>/static-dns/<_id>` | Delete |
 
-## API endpoints
+Two v2 differences from the v1 `rest/` endpoints: the list is a bare JSON
+array, not a `{data: [...]}` envelope; and there is no `meta.rc`. The role
+treats a returned `_id` as success for POST/PUT and HTTP 200 for DELETE.
 
-Static DNS lives under the **v2** API (unlike port-forwards, which use
-the v1 `/api/s/<site>/rest/...` namespace):
+Records are matched by `key` + `record_type`, since one name can carry
+records of several types. A matched record is compared on `value` and
+`enabled`; other server-side fields (`ttl`, ...) are ignored. A write
+happens only on drift, so a second run reports no changes.
 
-- `GET /proxy/network/v2/api/site/<site>/static-dns` — list records
-- `POST /proxy/network/v2/api/site/<site>/static-dns` — create
-- `PUT /proxy/network/v2/api/site/<site>/static-dns/<_id>` — update
-- `DELETE /proxy/network/v2/api/site/<site>/static-dns/<_id>` — delete
+`--check`: the controller and NetBox GETs still run, orphans are logged,
+and a debug task prints current vs desired per record. The
+POST/PUT/DELETE calls are skipped.
 
-Two v2 quirks the role accounts for:
+## Sources
 
-- The list endpoint returns a **bare JSON array**, not the v1
-  `{data: [...]}` envelope.
-- Mutations return the record object (with `_id`) directly on success —
-  there is no `{meta: {rc: "ok"}}` to assert on, so the role asserts on
-  the returned `_id` (POST/PUT) and the HTTP 200 status (DELETE).
+**`static`** (default): the desired list is `unifi_network_dns_record_records`
+as written. Only listed records are touched; an entry with `state: absent`
+is the only way to delete.
 
-Identity for idempotency: `key` + `record_type` (the schema has no
-name/description field, and one FQDN may carry records of several
-types). A matched record is compared on `value` + `enabled`; a PUT only
-fires on drift.
+**`netbox`**: the desired list (set A) comes from `netbox-dns` `Record`
+objects:
 
-## Sync model
+1. Resolves the zone named `unifi_network_dns_record_managed_zone_suffix`
+   to an id (`GET /api/plugins/netbox-dns/zones/?name=<zone>`) and fails
+   unless exactly one zone matches.
+2. Pages through `GET <records_endpoint>?zone_id=<id>&limit=<n>`,
+   following `next` up to `unifi_network_dns_record_netbox_max_pages`.
+3. Transforms with the `geoffdavis.homelab.netbox_dns_records_to_udm`
+   filter: `fqdn` (trailing dot stripped) becomes `key`, `type` becomes
+   `record_type`, `value` loses any trailing dot, `enabled` is
+   `status == "active"`. Zone bookkeeping records (`managed: true`, the
+   SOA and apex NS) are skipped.
 
-The role has two `unifi_network_dns_record_source` modes:
-
-- **`static`** (default) — desired records come verbatim from
-  `unifi_network_dns_record_records`, exactly as before this role had
-  any NetBox awareness. One-directional: only the listed records are
-  touched; `state: absent` entries are the explicit-delete mechanism.
-  This is the safe, unchanged default — flipping a host to `netbox`
-  mode is a deliberate per-host `host_vars` decision, not something
-  this role defaults into.
-
-- **`netbox`** — desired records (set A) come from the `netbox-dns`
-  plugin's `Record` objects instead. Comparison against the UDM's
-  current state (set B) is a **full symmetric set diff**, not a
-  one-directional walk over set A — a one-directional walk would
-  silently miss "in UDM, not in NetBox" records entirely. Both sets are
-  zone-filtered (`unifi_network_dns_record_managed_zone_suffix`) and
-  have `external-dns`-owned names excluded
-  (`unifi_network_dns_record_external_dns_heritage_marker`) *before*
-  the comparison, so this sync can never propose creating, updating, or
-  orphan-reporting a Kubernetes-owned name — even on a key+type
-  collision. Anything in set B but not set A is logged loudly as an
-  orphan and left alone; **this role never deletes a record it
-  discovers is no longer in NetBox.**
-
-### Sourcing from `netbox-dns`'s `Record` objects
-
-The design always called for sourcing from NetBox's `netbox-dns` plugin
-if installed — this role originally shipped (PR #16) against
-`ipam.IPAddress.dns_name` instead, the spec's documented *fallback*,
-because the plugin wasn't installed yet (confirmed live 2026-08-24:
-`GET /api/status/` → `"plugins":{}`). Plan Task 8 installed the plugin,
-created the `home.example.net` Zone, and backfilled its real
-static-DNS data into `Record` objects
-(`ansible/roles/netbox_import_udm_dns_records/`, 2026-08-26) — this
-role now reads from that data directly (Task 8 Step 5), which removes
-every limitation the `ipam.IPAddress` fallback had:
-
-- **Every record type, not just A/AAAA** — `netbox-dns` models a
-  `Record` as first-class `{zone, type, name, value, ttl, status}`, not
-  something derived from an IP address, so `CNAME` (the syslog alias),
-  wildcards (`*.nas`, `*.admin`, `*.media`), and the split-horizon `nas`
-  / `admin` pair pointing at the netbird overlay address
-  (`198.51.100.103`, which NetBox's IPAM has no reason to ever track)
-  all sync correctly now instead of being silently invisible.
-- The zone this role reads from is resolved by **name**, live, to a
-  numeric zone id (`GET
-  /api/plugins/netbox-dns/zones/?name=<managed_zone_suffix>`) rather
-  than hardcoded — see the "Resolve netbox-dns zone id" task in
-  `tasks/main.yml`.
-- `geoffdavis.homelab.netbox_dns_records_to_udm` (homelab-iac `plugins/filter/netbox_sync.py`) is the
-  transform. It relies on empirically-verified `netbox-dns` field
-  behavior — `fqdn` as a real, correct, server-computed trailing-dot
-  FQDN (used directly, dot stripped); a CNAME/NS/MX `value`'s trailing
-  dot (also stripped, to match the UDM's own dotless convention);
-  `status` as a **plain string** (`"active"`), not the nested
-  `{value, label}` shape `ipam.IPAddress.status` used; and `managed`
-  (bool) marking the zone's own auto-generated SOA/apex-NS bookkeeping
-  records, which are skipped unconditionally — see the function's
-  docstring for the full detail and how each fact was confirmed live.
-- The `ipam.IPAddress` fallback's "address with no `dns_name` set"
-  skip case no longer applies — every `netbox-dns` `Record` in the zone
-  is a real, addressable DNS record by construction.
+Set B is the controller's current records. Both sets are filtered to the
+managed zone (dot-aware suffix match), and names owned by external-dns are
+removed from both before comparing. A name is external-dns-owned when a
+TXT record's value contains `unifi_network_dns_record_external_dns_heritage_marker`;
+the TXT registry record itself is excluded too. Records in B but not in A
+are logged as orphans and **never deleted**. Remove them by hand if they
+are stale.
 
 ## Variables
 
 | Variable | Default | Purpose |
-|---|---|---|
-| `unifi_network_dns_record_enabled` | `false` | Opt-in gate |
-| `unifi_network_dns_record_controller_url` | required when enabled | UDM base URL |
-| `unifi_network_dns_record_validate_certs` | `false` | UDM ships self-signed |
-| `unifi_network_dns_record_site` | `default` | UniFi site identifier |
-| `unifi_network_dns_record_creds_op_item` | required when enabled | 1P item name |
-| `unifi_network_dns_record_creds_op_vault` | required when enabled | 1P vault name |
-| `unifi_network_dns_record_source` | `static` | `static` or `netbox` — see "Sync model" |
-| `unifi_network_dns_record_records` | `[]` | List of record dicts (source: `static`, see below) |
-| `unifi_network_dns_record_netbox_url` | required when enabled | NetBox base URL (source: `netbox`) |
-| `unifi_network_dns_record_netbox_host_header` | required when enabled | Explicit `Host` header (redundant now that the URL is the name; kept for overrides) |
-| `unifi_network_dns_record_netbox_validate_certs` | `true` | NetBox cert validation |
-| `unifi_network_dns_record_netbox_token_op_item` | required when enabled | 1P item — reuses the read-only inventory token (live-confirmed it can also read `netbox_dns.*`) |
-| `unifi_network_dns_record_netbox_token_op_vault` | required when enabled | 1P vault name |
-| `unifi_network_dns_record_netbox_records_endpoint` | `/api/plugins/netbox-dns/records/` | netbox-dns Record list endpoint |
-| `unifi_network_dns_record_netbox_page_limit` | `200` | Page size for pagination |
-| `unifi_network_dns_record_netbox_max_pages` | `20` | Safety cap on pagination |
-| `unifi_network_dns_record_managed_zone_suffix` | required when enabled | The netbox-dns Zone this sync reads from (resolved by name to an id live) **and** the suffix `set B` is scoped to |
-| `unifi_network_dns_record_external_dns_heritage_marker` | `heritage=external-dns` | TXT-record substring marking a name as Kubernetes-owned |
+| --- | --- | --- |
+| `unifi_network_dns_record_enabled` | `false` | Opt-in per host |
+| `unifi_network_dns_record_controller_url` | required when enabled | Controller base URL, no trailing slash |
+| `unifi_network_dns_record_creds_op_item` | required when enabled | 1Password item with the controller login |
+| `unifi_network_dns_record_creds_op_vault` | required when enabled | Vault holding that item |
+| `unifi_network_dns_record_creds_username_field` / `_password_field` | `username` / `password` | Field names in that item |
+| `unifi_network_dns_record_validate_certs` | `false` | The controller ships a self-signed certificate |
+| `unifi_network_dns_record_site` | `default` | Site identifier as used in API paths |
+| `unifi_network_dns_record_source` | `static` | `static` or `netbox` |
+| `unifi_network_dns_record_records` | `[]` | Desired records (`static`); must be non-empty |
+| `unifi_network_dns_record_netbox_url` | required when enabled with `netbox` | NetBox base URL |
+| `unifi_network_dns_record_netbox_host_header` | required when enabled with `netbox` | `Host` header sent to NetBox |
+| `unifi_network_dns_record_netbox_token_op_item` | required when enabled with `netbox` | 1Password item with a NetBox API token |
+| `unifi_network_dns_record_netbox_token_op_vault` | required when enabled with `netbox` | Vault holding that item |
+| `unifi_network_dns_record_netbox_token_op_field` | `token` | Field holding the token |
+| `unifi_network_dns_record_netbox_validate_certs` | `true` | NetBox certificate validation |
+| `unifi_network_dns_record_netbox_records_endpoint` | `/api/plugins/netbox-dns/records/` | Record list endpoint |
+| `unifi_network_dns_record_netbox_page_limit` / `_max_pages` | `200` / `20` | Pagination bounds |
+| `unifi_network_dns_record_managed_zone_suffix` | required when enabled with `netbox` | Zone to read from NetBox and to scope set B |
+| `unifi_network_dns_record_external_dns_heritage_marker` | `heritage=external-dns` | TXT value marking external-dns ownership |
 
-### Record dict fields
+Each `static` record entry: `record_type` (`A`, `AAAA`, `CNAME`, `MX`,
+`TXT`, ...), `key` (FQDN), `value`, all required; `enabled` (default
+`true`); `state` (`present` or `absent`, default `present`).
 
-| Field | Required | Default | Description |
-|---|---|---|---|
-| `record_type` | yes | — | `A` \| `AAAA` \| `CNAME` \| `MX` \| `TXT` \| ... |
-| `key` | yes | — | Record FQDN; idempotency key (with `record_type`) |
-| `value` | yes | — | Record target (IP for A, hostname for CNAME, ...) |
-| `enabled` | no | `true` | Record active |
-| `state` | no | `present` | `present` or `absent` |
+## Credentials
 
-## Example — NetBox-sourced sync
+- **Controller:** a 1Password item named by
+  `unifi_network_dns_record_creds_op_item` in vault
+  `unifi_network_dns_record_creds_op_vault`, with `username` and
+  `password` fields. A local UniFi "Limited Admin" account scoped to the
+  site is enough.
+- **NetBox (`netbox` source):** the item named by
+  `unifi_network_dns_record_netbox_token_op_item` in vault
+  `unifi_network_dns_record_netbox_token_op_vault`, field `token`. It is
+  sent as `Authorization: Bearer <token>`. A read-only token that can read
+  `netbox_dns` objects is enough; the role never writes to NetBox.
 
-In `host_vars/nas-sdg.yml`:
-
-```yaml
-unifi_network_dns_record_enabled: true
-unifi_network_dns_record_source: netbox
-```
-
-Every run: resolve the `home.example.net` netbox-dns Zone by name,
-fetch its `Record` objects, transform to the UDM record shape (every
-type netbox-dns supports, not just A/AAAA), diff against the UDM's
-current `home.example.net` records (excluding anything
-`external-dns` owns), reconcile drift, and log — but never delete —
-anything left on the UDM that NetBox no longer lists.
-
-## Example — static CNAME
-
-In `host_vars/nas-sdg.yml`:
+## Example
 
 ```yaml
+# host_vars/nas-a.yml — static source
 unifi_network_dns_record_enabled: true
+unifi_network_dns_record_controller_url: https://192.0.2.1
+unifi_network_dns_record_creds_op_item: example-unifi-login
+unifi_network_dns_record_creds_op_vault: example-vault
 unifi_network_dns_record_records:
   - record_type: CNAME
     key: syslog.home.example.net
-    value: nas-a.lan.example.net
-    state: present
+    value: nas-a.home.example.net
 ```
 
-After running `playbooks/unifi-network.yml`, verify from a LAN client:
+```yaml
+# host_vars/nas-a.yml — netbox source
+unifi_network_dns_record_source: netbox
+unifi_network_dns_record_netbox_url: https://netbox.example.net
+unifi_network_dns_record_netbox_host_header: netbox.example.net
+unifi_network_dns_record_netbox_token_op_item: example-netbox-readonly
+unifi_network_dns_record_netbox_token_op_vault: example-vault
+unifi_network_dns_record_managed_zone_suffix: home.example.net
+```
 
-```bash
-dig +short syslog.home.example.net @192.0.2.1
-# → nas-a.lan.example.net. followed by its A record
+```yaml
+- name: Reconcile UniFi static DNS
+  hosts: nas-a
+  gather_facts: false
+  roles:
+    - geoffdavis.homelab.unifi_network_dns_record
 ```
 
 ## Failure modes
 
-- **Record not found on DELETE**: no-op, not an error
-- **POST/PUT response missing `_id`**: loud assertion failure with raw
-  response
-- **CSRF token missing**: same diagnosis path as the other
-  `unifi_network_*` roles — curl the login endpoint with `-i` and check
-  headers
+- **Zone lookup returns zero or several zones.** The run fails; check that
+  the zone exists in `netbox-dns` and the name matches exactly.
+- **Pagination hits the page cap.** The run fails rather than act on a
+  partial list; raise `unifi_network_dns_record_netbox_max_pages`.
+- **POST/PUT response without `_id`.** The run fails with the raw response.
+- **No CSRF token after login.** The run fails with a `curl` command to
+  inspect the login response headers.
+- **Unknown record on `state: absent`.** No-op, not an error.

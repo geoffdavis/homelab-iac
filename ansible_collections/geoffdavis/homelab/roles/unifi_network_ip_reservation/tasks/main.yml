@@ -1,8 +1,8 @@
 ---
 # unifi_network_ip_reservation: push NetBox status=dhcp addresses to the
 # UDM's DHCP fixed-reservation list (legacy v1 REST `/rest/user`
-# "known client" objects — see reconcile_one.yml header for the live
-# verification transcript).
+# "known client" objects — see reconcile_one.yml header for the
+# verified endpoint and payload shape).
 #
 # Flow:
 #   1. Query NetBox for status=dhcp addresses on tagged ("tracked")
@@ -20,7 +20,7 @@
 #
 # No delete/orphan path (see reconcile_one.yml's header) — an address
 # leaving NetBox's status=dhcp set is not currently un-reserved on the
-# UDM. Deliberate scope cut for this first cut, given the
+# UDM. Deliberate scope cut, given the
 # destructive-mistake risk of guessing which `use_fixedip` clients this
 # role "owns" without an explicit marker.
 

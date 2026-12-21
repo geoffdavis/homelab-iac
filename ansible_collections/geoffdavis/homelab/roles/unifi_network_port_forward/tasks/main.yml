@@ -100,9 +100,7 @@
     # skips non-GET requests under --check, but ALSO skips a plain GET
     # unless forced. Without this, --check crashes reconcile_one.yml
     # (unifi_network_port_forward__existing.json doesn't exist on the empty skip-stub result)
-    # before it ever gets to compute a diff — found live during home-iac
-    # migration Task 1 Step 6 dry-run verification (see
-    # docs/superpowers/plans/2026-08-21-netbox-udm-sync.md); the read
+    # before it ever gets to compute a diff. The read
     # itself changes nothing on the controller, so forcing it through in
     # check mode is safe.
     - name: "GET current port-forward rules"

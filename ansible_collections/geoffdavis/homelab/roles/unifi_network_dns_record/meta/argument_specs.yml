@@ -70,20 +70,20 @@ argument_specs:
           that item.
       unifi_network_dns_record_netbox_url:
         type: str
-        description: Required when unifi_network_dns_record_enabled is true. NetBox base URL.
+        description: Required when unifi_network_dns_record_enabled is true and unifi_network_dns_record_source is netbox. NetBox base URL.
       unifi_network_dns_record_netbox_host_header:
         type: str
-        description: Required when unifi_network_dns_record_enabled is true. Host header to send to NetBox
+        description: Required when unifi_network_dns_record_enabled is true and unifi_network_dns_record_source is netbox. Host header to send to NetBox
           (when reaching it by address or through a proxy).
       unifi_network_dns_record_netbox_token_op_item:
         type: str
-        description: Required when unifi_network_dns_record_enabled is true. 1Password item holding a
+        description: Required when unifi_network_dns_record_enabled is true and unifi_network_dns_record_source is netbox. 1Password item holding a
           read-only NetBox API token.
       unifi_network_dns_record_netbox_token_op_vault:
         type: str
-        description: Required when unifi_network_dns_record_enabled is true. 1Password vault containing
+        description: Required when unifi_network_dns_record_enabled is true and unifi_network_dns_record_source is netbox. 1Password vault containing
           that item.
       unifi_network_dns_record_managed_zone_suffix:
         type: str
-        description: Required when unifi_network_dns_record_enabled is true. DNS zone this role manages
+        description: Required when unifi_network_dns_record_enabled is true and unifi_network_dns_record_source is netbox. DNS zone this role manages
           on the controller, e.g. home.example.net; records outside it are never touched.

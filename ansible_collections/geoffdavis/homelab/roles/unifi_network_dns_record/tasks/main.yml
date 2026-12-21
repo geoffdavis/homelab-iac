@@ -18,8 +18,7 @@
 #          full symmetric set comparison against current UDM state (set
 #          B) — both zone-filtered and external-dns-owned names
 #          excluded from each side first. Anything in set B but not set
-#          A is an orphan: logged loudly, never deleted (design doc:
-#          "Sync direction and idempotency" + "Ownership filter").
+#          A is an orphan: logged loudly, never deleted.
 #   6. For each record in the desired-record list:
 #        - state=present: POST (create) or PUT (update on drift)
 #        - state=absent:  DELETE if found, no-op if already absent
@@ -28,7 +27,7 @@
 - name: "Block — UniFi static-DNS reconciliation"
   when: unifi_network_dns_record_enabled | bool
   block:
-    - name: "Pre-flight — assert the instance settings are set"
+    - name: "Pre-flight — assert the controller settings are set"
       # Required only for enabled hosts, so asserted here rather than as
       # required options in argument_specs (which run before this block's
       # opt-in condition).
@@ -37,14 +36,27 @@
           - unifi_network_dns_record_controller_url | default('') | length > 0
           - unifi_network_dns_record_creds_op_item | default('') | length > 0
           - unifi_network_dns_record_creds_op_vault | default('') | length > 0
+        fail_msg: >-
+          unifi_network_dns_record_enabled is true but
+          unifi_network_dns_record_controller_url, _creds_op_item or
+          _creds_op_vault is unset. Set them in inventory.
+        quiet: true
+
+    - name: "Pre-flight — assert the NetBox settings are set (source: netbox)"
+      # Only the NetBox source reads these; static records need none of them.
+      when: unifi_network_dns_record_source == 'netbox'
+      ansible.builtin.assert:
+        that:
           - unifi_network_dns_record_netbox_url | default('') | length > 0
           - unifi_network_dns_record_netbox_host_header | default('') | length > 0
           - unifi_network_dns_record_netbox_token_op_item | default('') | length > 0
           - unifi_network_dns_record_netbox_token_op_vault | default('') | length > 0
           - unifi_network_dns_record_managed_zone_suffix | default('') | length > 0
         fail_msg: >-
-          unifi_network_dns_record_enabled is true but one of unifi_network_dns_record_controller_url, unifi_network_dns_record_creds_op_item, unifi_network_dns_record_creds_op_vault, unifi_network_dns_record_netbox_url, unifi_network_dns_record_netbox_host_header, unifi_network_dns_record_netbox_token_op_item, unifi_network_dns_record_netbox_token_op_vault, unifi_network_dns_record_managed_zone_suffix is unset. Set them in
-          inventory.
+          unifi_network_dns_record_source is netbox but
+          unifi_network_dns_record_netbox_url, _netbox_host_header,
+          _netbox_token_op_item, _netbox_token_op_vault or
+          _managed_zone_suffix is unset. Set them in inventory.
         quiet: true
 
     - name: "Pre-flight — assert desired-state source is valid"
@@ -125,9 +137,7 @@
     # skips non-GET requests under --check, but ALSO skips a plain GET
     # unless forced. Without this, --check crashes reconcile_one.yml
     # (unifi_network_dns_record__existing.json doesn't exist on the empty skip-stub result)
-    # before it ever gets to compute a diff — found live during home-iac
-    # migration Task 1 Step 6 dry-run verification (see
-    # docs/superpowers/plans/2026-08-21-netbox-udm-sync.md); the read
+    # before it ever gets to compute a diff. The read
     # itself changes nothing on the controller, so forcing it through in
     # check mode is safe.
     - name: "GET current static DNS records"
@@ -161,11 +171,9 @@
     # transform to the UDM record shape, then a full symmetric set
     # comparison against current UDM state — NOT a one-directional walk
     # over the fetched list, which would silently miss "in UDM, not in
-    # NetBox" orphans (design doc: "Sync direction and idempotency").
-    # Both sides are zone-filtered and external-dns-owned names excluded
-    # before the comparison, so this sync can never touch a
-    # Kubernetes-owned name even on a key+type collision (design doc:
-    # "Ownership filter").
+    # NetBox" orphans. Both sides are zone-filtered and external-dns-owned
+    # names excluded before the comparison, so this sync can never touch a
+    # Kubernetes-owned name even on a key+type collision.
     - name: "Fetch NetBox API token from 1Password"
       ansible.builtin.set_fact:
         unifi_network_dns_record__netbox_token: >-
@@ -180,10 +188,10 @@
 
     # Resolve the netbox-dns zone by NAME rather than hardcoding its id
     # (unlike netbox_import_udm_dns_records's defaults, which hardcode
-    # zone id 1 for the one-shot backfill) — this is the ongoing sync,
+    # a zone id for the one-shot backfill) — this is the ongoing sync,
     # so a portable-by-name lookup here means pointing a second host at
     # a second zone never requires hunting up its numeric id by hand.
-    # Live-verified 2026-08-26: GET .../zones/?name=<name> filters
+    # Verified against the live API: GET .../zones/?name=<name> filters
     # correctly and returns exactly one match for a real zone name.
     - name: "Resolve netbox-dns zone id by name"
       ansible.builtin.uri:
@@ -211,7 +219,7 @@
           Expected exactly one netbox-dns Zone named
           '{{ unifi_network_dns_record_managed_zone_suffix }}', got
           {{ unifi_network_dns_record__netbox_zone_lookup.json.count | default('?') }}.
-          Check that the zone exists (plan Task 8 Step 2) and that
+          Check that the zone exists in netbox-dns and that
           unifi_network_dns_record_managed_zone_suffix matches its name
           exactly.
       when: unifi_network_dns_record_source == 'netbox'
