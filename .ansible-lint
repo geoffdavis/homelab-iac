@@ -1,0 +1,9 @@
+---
+# Roles arrive here from the private instance repo one at a time (see
+# docs/README.md). Start from the production profile: code that is published
+# for others to read should meet it.
+profile: production
+
+exclude_paths:
+  - tofu/
+  - ansible_collections/geoffdavis/homelab/tests/output/

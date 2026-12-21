@@ -1,0 +1,22 @@
+---
+# Style for YAML outside the collection; ansible-lint owns YAML style inside
+# ansible_collections/ via its embedded yamllint rules.
+extends: default
+
+ignore: |
+  ansible_collections/
+
+rules:
+  line-length: disable
+  document-start: disable
+  truthy:
+    allowed-values: ["true", "false", "on", "off"]
+  comments:
+    min-spaces-from-content: 1
+  # Required by ansible-lint, which reads this file too.
+  comments-indentation: false
+  braces:
+    max-spaces-inside: 1
+  octal-values:
+    forbid-implicit-octal: true
+    forbid-explicit-octal: true

@@ -1,0 +1,28 @@
+---
+namespace: geoffdavis
+name: homelab
+version: 0.1.0
+readme: README.md
+authors:
+  - Geoff Davis
+description: >-
+  Ansible roles, playbooks and filter plugins for a small multi-site homelab:
+  UniFi Network reconciliation from NetBox, FreeIPA appliance care, JetKVM
+  provisioning and Debian patching. Inventory-agnostic; instance values are
+  supplied by the consuming repository.
+license:
+  - MIT
+tags:
+  - infrastructure
+  - networking
+  - homelab
+  - netbox
+  - unifi
+  - freeipa
+  - jetkvm
+dependencies: {}
+repository: https://github.com/geoffdavis/homelab-iac
+issues: https://github.com/geoffdavis/homelab-iac/issues
+build_ignore:
+  - tests/output
+  - "*.tar.gz"

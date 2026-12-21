@@ -1,0 +1,23 @@
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Ansible
+ansible_collections/geoffdavis/homelab/tests/output/
+*.tar.gz
+
+# OpenTofu
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+crash.log
