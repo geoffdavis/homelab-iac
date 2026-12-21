@@ -1,0 +1,6 @@
+---
+# Forward the journal to a fleet syslog catcher as RFC5424/TCP.
+#
+# Required (set in inventory): freeipa_rsyslog_target, the catcher's
+# hostname. No default: a wrong catcher would silently swallow every log.
+freeipa_rsyslog_port: 514

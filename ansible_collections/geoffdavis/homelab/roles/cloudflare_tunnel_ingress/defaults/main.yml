@@ -1,0 +1,68 @@
+---
+# cloudflare_tunnel_ingress: keep a Cloudflare Tunnel's ingress rules
+# in sync with what the host actually serves.
+#
+# This role owns only the steady-state ingress surface. Creating a tunnel
+# (and its DNS records, Access apps and tokens) is outside it: the role
+# fails with instructions if the named tunnel does not exist.
+#
+# Runs entirely controller-side (delegate_to: localhost): nothing here
+# touches the host, so it can manage hosts that are never SSH targets.
+#
+# Required (set in inventory, no defaults because they identify an
+# account): cloudflare_tunnel_ingress_account_id, and the 1Password item
+# and vault holding the API token,
+# cloudflare_tunnel_ingress_token_op_item / _op_vault.
+#
+# One tunnel per host, named after the host.
+
+# 1Password lookup for the Cloudflare API token.
+#
+# NOTE for anyone testing this credential by hand: it does NOT have
+# User > API Tokens > Read, so `/user/tokens/verify` reports it as
+# "Invalid API Token" even though it works fine for everything this role
+# does. Verify it against a real endpoint (a tunnel GET) rather than the
+# verify endpoint. That false negative cost an afternoon on 2026-09-01.
+#
+# The community.general.onepassword lookup takes item, vault and field
+# separately, so item titles that a 1Password secret reference URL can't express (for
+# example with parentheses) still work.
+cloudflare_tunnel_ingress_token_op_field: "credential"
+
+# Tunnel name. Defaults to inventory_hostname — one tunnel per host,
+# named after the host.
+cloudflare_tunnel_ingress_tunnel_name: "{{ inventory_hostname }}"
+
+# Opt-in per host. Default false so adding a host to the play's group does nothing
+# until its ingress rules are actually declared in host_vars.
+cloudflare_tunnel_ingress_enabled: false
+
+# Catchall rule. ALWAYS appended last to the rules list (Cloudflare
+# requires the ingress to end with a `service`-only entry, no
+# hostname — anything that doesn't match prior rules falls here).
+# Override per-host only if you need a different fallback than 404.
+cloudflare_tunnel_ingress_catchall:
+  service: "http_status:404"
+
+# Ordered list of ingress rules (BEFORE the catchall is appended).
+# Each rule is a dict with at minimum:
+#   - hostname: <fqdn>
+#   - service:  <url or special, e.g. tcp://localhost:22, https://localhost:443>
+# Optional per-rule keys (passed through verbatim):
+#   - originRequest: {noTLSVerify: true, httpHostHeader: ..., ...}
+#   - path:          <regex>  (for path-based routing within a hostname)
+#
+# Order matters — Cloudflare matches first-rule-wins per (hostname, path).
+#
+# Empty default = no rules. The role will fail with a clear message if
+# the host has a tunnel but no rules defined (we never want to
+# accidentally wipe an existing tunnel's ingress to just the catchall).
+cloudflare_tunnel_ingress_rules: []
+
+# Safety guard: refuse to PUT an ingress that would leave the host
+# unreachable. When true (default), the role asserts that the rules
+# list is non-empty AND includes at least one rule whose service is
+# something other than http_status:* (i.e. an actual upstream).
+# Set false ONLY when you genuinely want to point the tunnel at
+# nothing-but-404 (rare; usually means the host is being retired).
+cloudflare_tunnel_ingress_require_real_upstream: true

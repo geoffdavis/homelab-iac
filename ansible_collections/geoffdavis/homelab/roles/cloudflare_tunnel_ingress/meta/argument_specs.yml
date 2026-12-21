@@ -1,0 +1,48 @@
+---
+argument_specs:
+  main:
+    short_description: Keep a host's Cloudflare Tunnel ingress rules in sync with inventory.
+    description:
+      - >-
+        Controller-side only (every task delegates to localhost). GETs the
+        tunnel's ingress, diffs it against cloudflare_tunnel_ingress_rules plus
+        the catchall, and PUTs only on drift, preserving warp-routing. --check
+        shows the diff and writes nothing.
+    options:
+      cloudflare_tunnel_ingress_enabled:
+        type: bool
+        default: false
+        description: Opt-in per host. With false the role does nothing for that host.
+      cloudflare_tunnel_ingress_account_id:
+        type: str
+        description: Required when cloudflare_tunnel_ingress_enabled is true. Cloudflare account ID that owns the tunnels.
+      cloudflare_tunnel_ingress_token_op_item:
+        type: str
+        description: Required when cloudflare_tunnel_ingress_enabled is true. 1Password item holding a Cloudflare API token with Tunnel read/edit on the account.
+      cloudflare_tunnel_ingress_token_op_vault:
+        type: str
+        description: Required when cloudflare_tunnel_ingress_enabled is true. 1Password vault containing that item.
+      cloudflare_tunnel_ingress_token_op_field:
+        type: str
+        default: credential
+        description: Field of the item that holds the token.
+      cloudflare_tunnel_ingress_tunnel_name:
+        type: str
+        default: "{{ inventory_hostname }}"
+        description: Cloudflare-side tunnel name. One tunnel per host, named after the host.
+      cloudflare_tunnel_ingress_rules:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Ordered ingress rules before the catchall. Each has hostname and service, optionally originRequest and path.
+          - Cloudflare matches first rule wins per hostname and path.
+      cloudflare_tunnel_ingress_catchall:
+        type: dict
+        default:
+          service: "http_status:404"
+        description: Rule appended last (Cloudflare requires a service-only final entry).
+      cloudflare_tunnel_ingress_require_real_upstream:
+        type: bool
+        default: true
+        description: Refuse to PUT an ingress with no real upstream (only http_status:* services). Set false only when retiring a tunnel.
