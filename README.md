@@ -11,7 +11,9 @@ This is the public half of a public/private pair. It holds code only. The
 inventory, OpenTofu environments, credentials and the workflows that run
 against real hosts live in a private instance repository that pins this one
 by commit SHA. The same split as a public nix module library and a private
-fleet of host configs.
+fleet of host configs. **[docs/contract.md](docs/contract.md)** is the contract
+between the two: what goes where, the role interface, pinning and the change
+flow.
 
 ## What belongs here
 

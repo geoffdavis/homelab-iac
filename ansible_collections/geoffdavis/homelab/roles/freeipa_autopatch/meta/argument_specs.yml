@@ -1,0 +1,66 @@
+---
+# argument_specs locks the role's input schema at role-entry so malformed
+# host_vars / group_vars overrides fail with a per-key error before any
+# state-changing task runs.
+argument_specs:
+  main:
+    short_description: Unattended security patching + netbird upgrades + staggered reboot on FreeIPA replica VMs.
+    description:
+      - >-
+        Runs ON the FreeIPA replica VMs, not on the hypervisor that hosts them. Installs and enables dnf-automatic in
+        security-only mode, a daily `dnf upgrade netbird` timer (restarting
+        the daemon only on change), and a per-site staggered auto-reboot timer
+        that reboots only when `needs-restarting -r` says one is required.
+      - >-
+        Re-runnable and idempotent: converges existing VMs and layers the
+        netbird upgrade and staggered reboot timers on top of whatever
+        patching baseline the VM image shipped with.
+    options:
+      freeipa_autopatch_security_enabled:
+        type: bool
+        default: true
+        description: Install + enable dnf-automatic (security-only) for OS packages.
+      freeipa_autopatch_security_oncalendar:
+        type: str
+        default: "*-*-* 02:00:00"
+        description: systemd OnCalendar for dnf-automatic.timer. Keep before the reboot windows.
+      freeipa_autopatch_netbird_enabled:
+        type: bool
+        default: true
+        description: Install + enable the daily netbird upgrade timer.
+      freeipa_autopatch_netbird_oncalendar:
+        type: str
+        default: "*-*-* 03:00:00"
+        description: systemd OnCalendar for the netbird upgrade timer.
+      freeipa_autopatch_reboot_enabled:
+        type: bool
+        default: true
+        description: Install + enable the staggered auto-reboot timer (reboots only when needs-restarting -r requires it).
+      freeipa_autopatch_reboot_base_hour:
+        type: int
+        default: 4
+        description: Base hour (0-23) for the reboot window; per-site offset is added on top.
+      freeipa_autopatch_reboot_minute:
+        type: int
+        default: 30
+        description: Minute (0-59) of the reboot window.
+      freeipa_autopatch_site:
+        type: str
+        default: ""
+        description:
+          - Site code of this replica, the key looked up in freeipa_autopatch_reboot_site_offset_hours.
+          - Also printed in the reboot script's log lines. Empty logs as "?".
+      freeipa_autopatch_reboot_site_offset_hours:
+        type: dict
+        default: {}
+        description:
+          - Hour offset per site code, added to base_hour so each site reboots in a distinct window.
+          - A site not in the map gets offset 0. Set this whenever there is more than one replica.
+      freeipa_autopatch_reboot_oncalendar:
+        type: str
+        default: ""
+        description: Full OnCalendar override; non-empty bypasses the base_hour + site-offset computation.
+      freeipa_autopatch_randomized_delay:
+        type: str
+        default: "20m"
+        description: RandomizedDelaySec applied to every timer to spread firing across the fleet.

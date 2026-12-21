@@ -6,8 +6,16 @@ hostnames' domains, vault items) is a required variable, declared with a
 description in the role's `meta/argument_specs.yml`, and supplied by the
 consuming repository's inventory.
 
-The collection is empty while roles move in from the private instance
-repository one at a time. See [the repository README](../../../README.md).
+Roles move in from the private instance repository one at a time; see
+[the contract](../../../docs/contract.md) for how it pins and consumes this
+collection.
+
+## Roles
+
+| Role | Does |
+|---|---|
+| [`freeipa_autopatch`](roles/freeipa_autopatch/README.md) | Security-only dnf-automatic, daily netbird upgrade and a per-site staggered reboot on FreeIPA replica VMs |
+| [`jetkvm_macros`](roles/jetkvm_macros/README.md) | Merges a declared `keyboard_macros` set into JetKVM consoles, reboots to apply and verifies the reload |
 
 ## Install
 
