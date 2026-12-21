@@ -1,0 +1,107 @@
+---
+# resolve_mac.yml — for one NetBox IP-address result (unifi_network_ip_reservation__ip, loop
+# var from main.yml), resolve the MAC address a DHCP reservation needs.
+#
+# THE DESIGN QUESTION THIS ANSWERS: NetBox's ipam.IPAddress objects
+# carry no MAC field of their
+# own. A MAC lives on the Interface (dcim.Interface) or VMInterface
+# (virtualization.VMInterface) the address is assigned to, via
+# IPAddress.assigned_object (a generic FK, surfaced as
+# assigned_object_type + assigned_object_id) — NOT embedded in the
+# IP-address list response itself. This role therefore does a second,
+# per-address GET against the resolved interface endpoint rather than
+# trying to read a MAC off the IP-address object directly.
+#
+# A second wrinkle, on NetBox 4.2+: NetBox 4.2 moved MAC addresses
+# off Interface.mac_address (a plain CharField pre-4.2) onto a dedicated
+# dcim.MACAddress object, referenced via Interface.primary_mac_address.
+# Both dcim.Interface and virtualization.VMInterface still expose a
+# `mac_address` convenience field mirroring primary_mac_address in
+# NetBox's current REST API docs. This
+# task reads both `mac_address` and `primary_mac_address.mac_address`,
+# preferring whichever is populated, so it tolerates either shape
+# instead of assuming one.
+#
+# Appends to unifi_network_ip_reservation__drafts (ip/mac/hostname/netbox_id) when a MAC was
+# found, or to unifi_network_ip_reservation__dropped (with a reason, logged loudly by
+# main.yml) when it wasn't. Never guesses a MAC.
+
+- name: "Reset per-address resolution state"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__mac_type: "{{ unifi_network_ip_reservation__ip.assigned_object_type | default(None) }}"
+    unifi_network_ip_reservation__mac_id: "{{ unifi_network_ip_reservation__ip.assigned_object_id | default(None) }}"
+    unifi_network_ip_reservation__mac_found: ""
+
+- name: "GET the assigned dcim.Interface — {{ unifi_network_ip_reservation__ip.address }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_ip_reservation_netbox_url }}/api/dcim/interfaces/{{ unifi_network_ip_reservation__mac_id }}/"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ unifi_network_ip_reservation__netbox_token }}"
+      Accept: "application/json"
+    validate_certs: "{{ unifi_network_ip_reservation_netbox_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_ip_reservation__iface_lookup
+  delegate_to: localhost
+  become: false
+  no_log: true
+  check_mode: false
+  changed_when: false
+  when: unifi_network_ip_reservation__mac_type == 'dcim.interface' and unifi_network_ip_reservation__mac_id is not none
+
+- name: "GET the assigned virtualization.VMInterface — {{ unifi_network_ip_reservation__ip.address }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_ip_reservation_netbox_url }}/api/virtualization/interfaces/{{ unifi_network_ip_reservation__mac_id }}/"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ unifi_network_ip_reservation__netbox_token }}"
+      Accept: "application/json"
+    validate_certs: "{{ unifi_network_ip_reservation_netbox_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_ip_reservation__vminterface_lookup
+  delegate_to: localhost
+  become: false
+  no_log: true
+  check_mode: false
+  changed_when: false
+  when: unifi_network_ip_reservation__mac_type == 'virtualization.vminterface' and unifi_network_ip_reservation__mac_id is not none
+
+- name: "Extract MAC — prefer mac_address, fall back to primary_mac_address.mac_address — {{ unifi_network_ip_reservation__ip.address }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__mac_found: >-
+      {{
+        (unifi_network_ip_reservation__iface_lookup.json.mac_address
+         | default(unifi_network_ip_reservation__iface_lookup.json.primary_mac_address.mac_address | default(''), true))
+        if (unifi_network_ip_reservation__mac_type == 'dcim.interface')
+        else (
+          (unifi_network_ip_reservation__vminterface_lookup.json.mac_address
+           | default(unifi_network_ip_reservation__vminterface_lookup.json.primary_mac_address.mac_address | default(''), true))
+          if (unifi_network_ip_reservation__mac_type == 'virtualization.vminterface')
+          else ''
+        )
+      }}
+
+- name: "Append draft with resolved MAC — {{ unifi_network_ip_reservation__ip.address }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__drafts: >-
+      {{ unifi_network_ip_reservation__drafts + [{
+        'netbox_id': unifi_network_ip_reservation__ip.id,
+        'ip': unifi_network_ip_reservation__ip.address.split('/')[0],
+        'mac': unifi_network_ip_reservation__mac_found | lower,
+        'hostname': (unifi_network_ip_reservation__ip.dns_name | default('')) | trim('.'),
+      }] }}
+  when: unifi_network_ip_reservation__mac_found | length > 0
+
+- name: "Append dropped address — no assigned interface or no MAC — {{ unifi_network_ip_reservation__ip.address }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__dropped: >-
+      {{ unifi_network_ip_reservation__dropped + [{
+        'netbox_id': unifi_network_ip_reservation__ip.id,
+        'ip': unifi_network_ip_reservation__ip.address.split('/')[0],
+        'reason': ('no assigned interface (assigned_object_type=' ~ (unifi_network_ip_reservation__mac_type | default('none')) ~ ')'
+                   if (unifi_network_ip_reservation__mac_type not in ['dcim.interface', 'virtualization.vminterface'] or unifi_network_ip_reservation__mac_id is none)
+                   else 'assigned interface has no mac_address / primary_mac_address'),
+      }] }}
+  when: unifi_network_ip_reservation__mac_found | length == 0

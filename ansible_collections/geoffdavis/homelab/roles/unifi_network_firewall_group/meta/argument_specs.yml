@@ -1,0 +1,42 @@
+---
+argument_specs:
+  main:
+    short_description: Reconcile UniFi firewall address and port groups.
+    options:
+      unifi_network_firewall_group_enabled:
+        type: bool
+        default: false
+        description: Enabled. See defaults/main.yml.
+      unifi_network_firewall_group_validate_certs:
+        type: bool
+        default: false
+        description: Validate certs. See defaults/main.yml.
+      unifi_network_firewall_group_site:
+        type: str
+        default: default
+        description: Site. See defaults/main.yml.
+      unifi_network_firewall_group_creds_username_field:
+        type: str
+        default: username
+        description: Creds username field. See defaults/main.yml.
+      unifi_network_firewall_group_creds_password_field:
+        type: str
+        default: password
+        description: Creds password field. See defaults/main.yml.
+      unifi_network_firewall_group_groups:
+        type: list
+        default: []
+        description: Groups. See defaults/main.yml.
+        elements: raw
+      unifi_network_firewall_group_controller_url:
+        type: str
+        description: Required when unifi_network_firewall_group_enabled is true. UniFi Network controller
+          base URL, e.g. https://192.0.2.1.
+      unifi_network_firewall_group_creds_op_item:
+        type: str
+        description: Required when unifi_network_firewall_group_enabled is true. 1Password item holding
+          the controller login (username/password fields).
+      unifi_network_firewall_group_creds_op_vault:
+        type: str
+        description: Required when unifi_network_firewall_group_enabled is true. 1Password vault containing
+          that item.

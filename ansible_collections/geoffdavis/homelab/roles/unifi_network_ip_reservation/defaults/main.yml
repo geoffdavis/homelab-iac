@@ -1,0 +1,64 @@
+---
+# unifi_network_ip_reservation: push NetBox `status=dhcp` IP addresses to
+# the UDM Pro / UniFi Network controller's DHCP fixed-reservation list.
+#
+# None of the other unifi_network_* roles touch per-host DHCP
+# reservations; without this role, fixed IPs are set by hand in the UDM
+# UI and NetBox can't answer "what's free on this VLAN" reliably.
+#
+# Runs entirely controller-side (delegate_to: localhost), same auth
+# pattern as unifi_network_dns_record / unifi_network_port_forward.
+
+# Opt-in per host. Default false so hosts with no reservation
+# requirements inherit a no-op.
+unifi_network_ip_reservation_enabled: false
+
+# Controller base URL / site. Shares defaults with the other
+# unifi_network_* roles.
+# unifi_network_ip_reservation_controller_url: required when unifi_network_ip_reservation_enabled is true; set in inventory.
+unifi_network_ip_reservation_validate_certs: false
+unifi_network_ip_reservation_site: "default"
+
+# 1Password lookup for the controller's admin credentials — same item
+# every unifi_network_* role uses (a single "Limited Admin" UniFi
+# account).
+# unifi_network_ip_reservation_creds_op_item: required when unifi_network_ip_reservation_enabled is true; set in inventory.
+# unifi_network_ip_reservation_creds_op_vault: required when unifi_network_ip_reservation_enabled is true; set in inventory.
+unifi_network_ip_reservation_creds_username_field: "username"
+unifi_network_ip_reservation_creds_password_field: "password"
+
+# --- NetBox connection -------------------------------------------------
+# unifi_network_ip_reservation_netbox_url: required when unifi_network_ip_reservation_enabled is true; set in inventory.
+unifi_network_ip_reservation_netbox_validate_certs: true
+
+# Read-only NetBox API token, 1Password-sourced. Deliberately a
+# *separate* 1Password item from netbox_import_udm_state's backfill
+# token — that one is write-scoped; this role only ever reads.
+#
+# Use a read-only (write_enabled=false) token of an active service
+# account. A token belonging to an inactive user (e.g. a disabled local
+# `admin`) is rejected with "User inactive".
+# unifi_network_ip_reservation_netbox_creds_op_item: required when unifi_network_ip_reservation_enabled is true; set in inventory.
+# unifi_network_ip_reservation_netbox_creds_op_vault: required when unifi_network_ip_reservation_enabled is true; set in inventory.
+unifi_network_ip_reservation_netbox_creds_token_field: "token"
+
+# Only IP addresses that themselves carry this NetBox tag are considered
+# "tracked": the query adds &tag=<tag> to /api/ipam/ip-addresses/, which
+# filters on the address's own tags (not its prefix's). Keeps a bare
+# status=dhcp query from reserving addresses this role was never meant to
+# manage (WAN allocations, other sites' ranges before review, etc). Empty
+# string disables the tag filter entirely — not the default, since an
+# untagged query against a populated NetBox would try to reserve
+# everything status=dhcp on the first run.
+unifi_network_ip_reservation_netbox_tag: "unifi-managed"
+unifi_network_ip_reservation_netbox_page_limit: 200
+unifi_network_ip_reservation_netbox_max_pages: 20
+
+# NetBox 4.2+ moved MAC addresses off Interface.mac_address (a plain
+# CharField pre-4.2) onto a dedicated dcim.MACAddress object, referenced
+# from Interface.primary_mac_address. NetBox's REST API docs show
+# `mac_address` kept as a read/write convenience field on
+# Interface/VMInterface that mirrors primary_mac_address. The
+# interface-resolution task reads both `mac_address` and
+# `primary_mac_address.mac_address`, preferring whichever is populated,
+# rather than assuming one.

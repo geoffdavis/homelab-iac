@@ -1,0 +1,60 @@
+---
+# resolve_network.yml — for one draft reservation (unifi_network_ip_reservation__draft, loop
+# var from main.yml: {netbox_id, ip, mac, hostname}), look up the VLAN
+# name of its containing NetBox prefix and resolve that name to a UDM
+# `networkconf` `_id`. Appends a fully resolved reservation
+# (network_id populated) to unifi_network_ip_reservation__resolved, or a logged, never-guessed
+# entry to unifi_network_ip_reservation__unresolved when either lookup comes up empty.
+#
+# One NetBox + zero UDM lookups per reservation (the UDM networkconf
+# list is fetched once in main.yml, not per-draft) — fine at the scale
+# this role targets (tens of static reservations, not thousands).
+
+- name: "GET NetBox prefix containing {{ unifi_network_ip_reservation__draft.ip }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_ip_reservation_netbox_url }}/api/ipam/prefixes/?contains={{ unifi_network_ip_reservation__draft.ip }}"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ unifi_network_ip_reservation__netbox_token }}"
+      Accept: "application/json"
+    validate_certs: "{{ unifi_network_ip_reservation_netbox_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_ip_reservation__prefix_lookup
+  delegate_to: localhost
+  become: false
+  no_log: true
+  check_mode: false
+  changed_when: false
+
+# `contains` can return multiple ancestor prefixes (e.g. a /16 supernet
+# and its /24) — the most specific is the one whose VLAN actually applies
+# to this address. NetBox 4.6 returns no `prefix_length`; `_depth` (0 at
+# the top of the prefix tree, +1 per nesting level) is the field that
+# orders ancestors, so the deepest prefix is the most specific.
+- name: "Pick the most specific containing prefix — {{ unifi_network_ip_reservation__draft.ip }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__prefix: >-
+      {{ (unifi_network_ip_reservation__prefix_lookup.json.results
+          | sort(attribute='_depth', reverse=true)
+          | first)
+         if (unifi_network_ip_reservation__prefix_lookup.json.results | length > 0) else {} }}
+
+- name: "Resolve UDM network_id by VLAN name — {{ unifi_network_ip_reservation__draft.ip }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__network_id: >-
+      {{ unifi_network_ip_reservation__networkconf_by_name.get(unifi_network_ip_reservation__prefix.vlan.name, None)
+         if (unifi_network_ip_reservation__prefix.vlan is defined and unifi_network_ip_reservation__prefix.vlan) else None }}
+
+- name: "Append resolved reservation — {{ unifi_network_ip_reservation__draft.ip }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__resolved: "{{ unifi_network_ip_reservation__resolved + [unifi_network_ip_reservation__draft | combine({'network_id': unifi_network_ip_reservation__network_id})] }}"
+  when: unifi_network_ip_reservation__network_id is not none
+
+- name: "Append unresolved reservation (logged, never pushed) — {{ unifi_network_ip_reservation__draft.ip }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__unresolved: >-
+      {{ unifi_network_ip_reservation__unresolved + [unifi_network_ip_reservation__draft | combine({
+        'reason': ('no VLAN on the containing NetBox prefix, or no UDM network named ' ~ (unifi_network_ip_reservation__prefix.vlan.name | default('(none)')))
+      })] }}
+  when: unifi_network_ip_reservation__network_id is none

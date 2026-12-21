@@ -1,0 +1,160 @@
+---
+# reconcile_one.yml — reconcile a single firewall group against the
+# UDM controller. Called in a loop from main.yml; loop_var is
+# `unifi_network_firewall_group__group` (the desired group dict).
+#
+# Reads `unifi_network_firewall_group__existing.json.data` (the full list fetched in main.yml)
+# and `unifi_network_firewall_group__cookie` / `unifi_network_firewall_group__csrf` (session state).
+#
+# Actions:
+#   state=present, not found  → POST (create)
+#   state=present, found + drift → PUT (update)
+#   state=present, found + match → no-op
+#   state=absent,  found       → DELETE
+#   state=absent,  not found   → no-op
+
+- name: "Find existing group by name — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.set_fact:
+    unifi_network_firewall_group__match: >-
+      {{ unifi_network_firewall_group__existing.json.data
+         | selectattr('name', 'equalto', unifi_network_firewall_group__group.name)
+         | list }}
+
+# Build the desired payload. Members are string-cast (port groups come
+# from YAML as ints; the UDM stores strings).
+- name: "Build desired payload — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.set_fact:
+    unifi_network_firewall_group__desired:
+      name: "{{ unifi_network_firewall_group__group.name }}"
+      group_type: "{{ unifi_network_firewall_group__group.group_type }}"
+      group_members: "{{ unifi_network_firewall_group__group.members | default([]) | map('string') | list }}"
+
+# Drift = type differs or the member SET differs (order is ignored; the
+# UDM keeps whatever order it was given). A group_type change is still
+# a PUT; the UDM refuses it if a policy uses the group, which fails the
+# run loudly rather than silently.
+# Always set (no `when:`): set_fact persists across loop iterations, so
+# skipping this on state=absent would leak the PREVIOUS item's verdict
+# into this item's debug output.
+- name: "Compute drift — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.set_fact:
+    unifi_network_firewall_group__needs_update: >-
+      {{
+        (unifi_network_firewall_group__group.state | default('present')) == 'present' and
+        unifi_network_firewall_group__match | length > 0 and
+        (
+          unifi_network_firewall_group__match[0].group_type != unifi_network_firewall_group__desired.group_type or
+          (unifi_network_firewall_group__match[0].group_members | default([]) | map('string') | sort | list)
+            != (unifi_network_firewall_group__desired.group_members | sort | list)
+        )
+      }}
+
+- name: "Debug — current vs desired — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.debug:
+    msg:
+      - "group: {{ unifi_network_firewall_group__group.name }}"
+      - "state: {{ unifi_network_firewall_group__group.state | default('present') }}"
+      - "exists: {{ unifi_network_firewall_group__match | length > 0 }}"
+      - "needs_update: {{ unifi_network_firewall_group__needs_update | default('N/A') }}"
+      - "current: {{ unifi_network_firewall_group__match[0] | default({}) | dict2items | selectattr('key', 'in', unifi_network_firewall_group__desired.keys() | list) | items2dict }}"
+      - "desired: {{ unifi_network_firewall_group__desired }}"
+
+# --- state=present, not found → POST ---
+- name: "POST (create) — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_firewall_group_controller_url }}/proxy/network/api/s/{{ unifi_network_firewall_group_site }}/rest/firewallgroup"
+    method: POST
+    headers:
+      Cookie: "{{ unifi_network_firewall_group__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_firewall_group__csrf }}"
+    body_format: json
+    body: "{{ unifi_network_firewall_group__desired }}"
+    validate_certs: "{{ unifi_network_firewall_group_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_firewall_group__create_result
+  delegate_to: localhost
+  become: false
+  no_log: true
+  # uri never flags changed on its own; this task only runs when the
+  # group is missing, so reaching it IS the change.
+  changed_when: true
+  when:
+    - (unifi_network_firewall_group__group.state | default('present')) == 'present'
+    - unifi_network_firewall_group__match | length == 0
+
+- name: "Assert POST succeeded — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.assert:
+    that:
+      - unifi_network_firewall_group__create_result.json.meta.rc == 'ok'
+    fail_msg: "Firewall-group POST for '{{ unifi_network_firewall_group__group.name }}' returned unexpected rc: {{ unifi_network_firewall_group__create_result.json }}"
+  when:
+    - (unifi_network_firewall_group__group.state | default('present')) == 'present'
+    - unifi_network_firewall_group__match | length == 0
+    - not ansible_check_mode
+
+# --- state=present, found + drift → PUT ---
+- name: "PUT (update) — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_firewall_group_controller_url }}/proxy/network/api/s/{{ unifi_network_firewall_group_site }}/rest/firewallgroup/{{ unifi_network_firewall_group__match[0]['_id'] }}"
+    method: PUT
+    headers:
+      Cookie: "{{ unifi_network_firewall_group__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_firewall_group__csrf }}"
+    body_format: json
+    body: "{{ unifi_network_firewall_group__desired | combine({'_id': unifi_network_firewall_group__match[0]['_id'], 'site_id': unifi_network_firewall_group__match[0]['site_id']}) }}"
+    validate_certs: "{{ unifi_network_firewall_group_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_firewall_group__update_result
+  delegate_to: localhost
+  become: false
+  no_log: true
+  # Gated on computed drift, so reaching this task IS the change.
+  changed_when: true
+  when:
+    - (unifi_network_firewall_group__group.state | default('present')) == 'present'
+    - unifi_network_firewall_group__match | length > 0
+    - unifi_network_firewall_group__needs_update | bool
+
+- name: "Assert PUT succeeded — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.assert:
+    that:
+      - unifi_network_firewall_group__update_result.json.meta.rc == 'ok'
+    fail_msg: "Firewall-group PUT for '{{ unifi_network_firewall_group__group.name }}' returned unexpected rc: {{ unifi_network_firewall_group__update_result.json }}"
+  when:
+    - (unifi_network_firewall_group__group.state | default('present')) == 'present'
+    - unifi_network_firewall_group__match | length > 0
+    - unifi_network_firewall_group__needs_update | bool
+    - not ansible_check_mode
+
+# --- state=absent, found → DELETE ---
+- name: "DELETE — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_firewall_group_controller_url }}/proxy/network/api/s/{{ unifi_network_firewall_group_site }}/rest/firewallgroup/{{ unifi_network_firewall_group__match[0]['_id'] }}"
+    method: DELETE
+    headers:
+      Cookie: "{{ unifi_network_firewall_group__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_firewall_group__csrf }}"
+    validate_certs: "{{ unifi_network_firewall_group_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_firewall_group__delete_result
+  delegate_to: localhost
+  become: false
+  no_log: true
+  # Only runs when a group exists to remove; reaching it IS the change.
+  changed_when: true
+  when:
+    - (unifi_network_firewall_group__group.state | default('present')) == 'absent'
+    - unifi_network_firewall_group__match | length > 0
+
+- name: "Assert DELETE succeeded — {{ unifi_network_firewall_group__group.name }}"
+  ansible.builtin.assert:
+    that:
+      - unifi_network_firewall_group__delete_result.json.meta.rc == 'ok'
+    fail_msg: "Firewall-group DELETE for '{{ unifi_network_firewall_group__group.name }}' returned unexpected rc: {{ unifi_network_firewall_group__delete_result.json }}"
+  when:
+    - (unifi_network_firewall_group__group.state | default('present')) == 'absent'
+    - unifi_network_firewall_group__match | length > 0
+    - not ansible_check_mode

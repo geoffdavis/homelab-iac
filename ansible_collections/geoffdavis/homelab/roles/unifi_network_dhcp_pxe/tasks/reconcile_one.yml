@@ -1,0 +1,86 @@
+---
+# Per-network reconciliation, included in a loop from main.yml. Reads
+# the loop var `unifi_network_dhcp_pxe__network` (one entry from unifi_network_dhcp_pxe__matching_networks)
+# plus `unifi_network_dhcp_pxe__desired_pxe`, `unifi_network_dhcp_pxe__cookie`, and `unifi_network_dhcp_pxe__csrf` already set
+# in main.yml's scope. Idempotent: PUT only fires when the diff shows
+# drift; verify-assert is skipped under --check.
+
+- name: "Compute current PXE for {{ unifi_network_dhcp_pxe__network.name }}"
+  ansible.builtin.set_fact:
+    unifi_network_dhcp_pxe__current_pxe:
+      dhcpd_boot_enabled: "{{ unifi_network_dhcp_pxe__network.dhcpd_boot_enabled | default(false) }}"
+      dhcpd_boot_server: "{{ unifi_network_dhcp_pxe__network.dhcpd_boot_server | default('') }}"
+      dhcpd_boot_filename: "{{ unifi_network_dhcp_pxe__network.dhcpd_boot_filename | default('') }}"
+
+- name: "Decide if a PUT is needed for {{ unifi_network_dhcp_pxe__network.name }}"
+  ansible.builtin.set_fact:
+    unifi_network_dhcp_pxe__pxe_needs_update: "{{ unifi_network_dhcp_pxe__current_pxe != unifi_network_dhcp_pxe__desired_pxe }}"
+
+- name: "Show PXE diff for {{ unifi_network_dhcp_pxe__network.name }}"
+  ansible.builtin.debug:
+    msg:
+      - "Network: {{ unifi_network_dhcp_pxe__network.name }} (id: {{ unifi_network_dhcp_pxe__network._id }})"
+      - "Current PXE: {{ unifi_network_dhcp_pxe__current_pxe }}"
+      - "Desired PXE: {{ unifi_network_dhcp_pxe__desired_pxe }}"
+      - "Update needed: {{ unifi_network_dhcp_pxe__pxe_needs_update }}"
+
+# UniFi controller's PUT on /rest/networkconf/<id> accepts partial
+# bodies — only the supplied fields are updated, the rest of the
+# network config is preserved. This is well-documented behavior on
+# UniFi 6.x → 9.x. We deliberately do NOT round-trip the whole
+# network config to avoid accidentally re-writing fields the role
+# doesn't manage (VLANs, gateway IPs, DNS forwarders).
+- name: "PUT updated PXE fields on {{ unifi_network_dhcp_pxe__network.name }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_dhcp_pxe_controller_url }}/proxy/network/api/s/{{ unifi_network_dhcp_pxe_site }}/rest/networkconf/{{ unifi_network_dhcp_pxe__network._id }}"
+    method: PUT
+    headers:
+      Cookie: "{{ unifi_network_dhcp_pxe__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_dhcp_pxe__csrf }}"
+    body_format: json
+    body: "{{ unifi_network_dhcp_pxe__desired_pxe }}"
+    validate_certs: "{{ unifi_network_dhcp_pxe_validate_certs }}"
+    status_code: [200, 201]
+    return_content: false
+  when: unifi_network_dhcp_pxe__pxe_needs_update | bool
+  delegate_to: localhost
+  become: false
+  no_log: true
+  changed_when: unifi_network_dhcp_pxe__pxe_needs_update | bool
+
+# Re-query to confirm the PUT persisted. `uri` is a no-op for non-GET
+# methods under --check, so a verify-and-assert here would always fail
+# in dry-run when drift exists. Gate on `not ansible_check_mode` to
+# keep --check as a clean diff preview.
+- name: "Re-query to verify PUT took effect — {{ unifi_network_dhcp_pxe__network.name }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_dhcp_pxe_controller_url }}/proxy/network/api/s/{{ unifi_network_dhcp_pxe_site }}/rest/networkconf/{{ unifi_network_dhcp_pxe__network._id }}"
+    method: GET
+    headers:
+      Cookie: "{{ unifi_network_dhcp_pxe__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_dhcp_pxe__csrf }}"
+    validate_certs: "{{ unifi_network_dhcp_pxe_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_dhcp_pxe__verify
+  when:
+    - unifi_network_dhcp_pxe__pxe_needs_update | bool
+    - not ansible_check_mode
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: "Assert the new PXE config took effect on {{ unifi_network_dhcp_pxe__network.name }}"
+  ansible.builtin.assert:
+    that:
+      - (unifi_network_dhcp_pxe__verify.json.data[0].dhcpd_boot_enabled | default(false)) == unifi_network_dhcp_pxe__desired_pxe.dhcpd_boot_enabled
+      - (unifi_network_dhcp_pxe__verify.json.data[0].dhcpd_boot_server | default('')) == unifi_network_dhcp_pxe__desired_pxe.dhcpd_boot_server
+      - (unifi_network_dhcp_pxe__verify.json.data[0].dhcpd_boot_filename | default('')) == unifi_network_dhcp_pxe__desired_pxe.dhcpd_boot_filename
+    fail_msg: |
+      PUT succeeded but the subsequent GET shows different PXE
+      values for network '{{ unifi_network_dhcp_pxe__network.name }}'. Inspect manually
+      in the UniFi UI. Sometimes a "Save" race with a concurrent UI
+      edit can cause this; re-run the playbook.
+  when:
+    - unifi_network_dhcp_pxe__pxe_needs_update | bool
+    - not ansible_check_mode

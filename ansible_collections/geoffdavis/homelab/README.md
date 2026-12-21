@@ -20,6 +20,11 @@ collection.
 | [`freeipa_rsyslog`](roles/freeipa_rsyslog/README.md) | Forwards FreeIPA replica journals to a syslog catcher (RFC5424/TCP) and pins UTC |
 | [`freeipa_metrics`](roles/freeipa_metrics/README.md) | node_exporter plus ipa-healthcheck and netbird textfile metrics on FreeIPA replicas |
 | [`netbox_status_gate`](roles/netbox_status_gate/README.md) | Skips hosts whose NetBox status isn't `active`/`staged`, before connecting; import from `pre_tasks` |
+| [`unifi_network_dhcp_pxe`](roles/unifi_network_dhcp_pxe/README.md) | Network-boot (PXE) DHCP options on selected UniFi networks |
+| [`unifi_network_dns_record`](roles/unifi_network_dns_record/README.md) | UniFi static DNS records, from host vars or from NetBox (netbox-dns), with orphan reporting |
+| [`unifi_network_firewall_group`](roles/unifi_network_firewall_group/README.md) | UniFi firewall address and port groups |
+| [`unifi_network_ip_reservation`](roles/unifi_network_ip_reservation/README.md) | NetBox DHCP reservations pushed to UniFi fixed-IP client settings |
+| [`unifi_network_port_forward`](roles/unifi_network_port_forward/README.md) | UniFi port-forward rules |
 | [`jetkvm_macros`](roles/jetkvm_macros/README.md) | Merges a declared `keyboard_macros` set into JetKVM consoles, reboots to apply and verifies the reload |
 | [`zigbee_sniffer_capture`](roles/zigbee_sniffer_capture/README.md) | ZShark on a ConBee II feeding a tcpdump ring of Zigbee traffic |
 | [`zigbee_sniffer_display`](roles/zigbee_sniffer_display/README.md) | Status display for the sniffer on an Adafruit Mini PiTFT |
