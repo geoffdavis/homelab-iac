@@ -34,6 +34,28 @@
   changed_when: not freeipa_client__default_conf.stat.exists
   when: ansible_check_mode
 
+# Installing freeipa-client pulls in libsss-sudo, which adds "sss" to the
+# sudoers line of nsswitch.conf. Until the join configures sssd, sudo
+# (1.9.16p2 on Debian 13) fails outright on "unable to get defaults from
+# sss", so every become after the install fails and the host is left with
+# no working sudo. Install and take sss back out in one become; the join
+# puts it back once sssd is running.
+- name: Install the client packages, keeping sudo usable until the join
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      before=$(dpkg-query -W -f='${Status}' freeipa-client 2>/dev/null || true)
+      DEBIAN_FRONTEND=noninteractive apt-get install -y freeipa-client
+      sed -i 's/^sudoers:.*/sudoers:        files/' /etc/nsswitch.conf
+      [ "$before" = "install ok installed" ] || echo installed
+    executable: /bin/bash
+  register: freeipa_client__install
+  changed_when: "'installed' in freeipa_client__install.stdout_lines"
+  when:
+    - not ansible_check_mode
+    - not freeipa_client__default_conf.stat.exists
+    - ansible_facts.os_family == 'Debian'
+
 - name: Join the realm
   when: not ansible_check_mode
   ansible.builtin.include_role:
@@ -45,6 +67,7 @@
     ipaclient_hostname: "{{ freeipa_client_hostname }}"
     ipaclient_mkhomedir: "{{ freeipa_client_mkhomedir }}"
     ipaclient_no_ntp: "{{ freeipa_client_no_ntp }}"
+    ipaclient_install_packages: "{{ ansible_facts.os_family != 'Debian' }}"
     ipaadmin_principal: admin
     ipaadmin_password: "{{ freeipa_client__admin_password }}"
     state: present
