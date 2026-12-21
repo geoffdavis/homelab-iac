@@ -44,13 +44,17 @@ jobs:
   sanity:
     runs-on: ubuntu-latest
     steps:
-      # The collection lives in a subdirectory, so check out here and point
-      # the action at it instead of letting it clone the repo root.
+      # The collection lives in a subdirectory, so check it out ourselves and
+      # point the action at it. Check out under src/: the action copies the
+      # collection to ./ansible_collections/geoffdavis/homelab, which is the
+      # same path as the repo's own layout, and fails copying it into itself.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
       - uses: ansible-community/ansible-test-gh-action@6ded727edb598e670ac056a8e680ca4050bac0a3 # v1.18.0
         with:
           ansible-core-version: stable-2.22
           testing-type: sanity
-          collection-src-directory: ${{ github.workspace }}/ansible_collections/geoffdavis/homelab
+          collection-src-directory: ${{ github.workspace }}/src/ansible_collections/geoffdavis/homelab
           # No codecov upload: no token in a public repo, and nothing to cover yet.
           coverage: never
