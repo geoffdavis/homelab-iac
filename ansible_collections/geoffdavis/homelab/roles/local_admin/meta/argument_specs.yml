@@ -1,0 +1,15 @@
+---
+argument_specs:
+  main:
+    short_description: A local, key-only admin account with passwordless sudo.
+    options:
+      local_admin_user:
+        type: str
+        description: Account name. Pick one no directory user has.
+      local_admin_comment:
+        type: str
+      local_admin_authorized_keys:
+        type: list
+        elements: str
+        required: true
+        description: SSH public keys allowed to log in. The file is replaced, so keys not listed are removed.

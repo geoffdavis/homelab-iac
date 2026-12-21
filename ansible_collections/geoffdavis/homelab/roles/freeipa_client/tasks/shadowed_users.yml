@@ -1,0 +1,47 @@
+---
+# With nsswitch "files sss", a local account named like a realm user wins
+# the name lookup while the realm uid still maps back to the realm user:
+# logins land in the local account and file ownership gets confusing. The
+# check asks sssd, so it only runs on an enrolled host.
+
+- name: Check for local accounts that hide realm users
+  when: freeipa_client__default_conf.stat.exists
+  block:
+    - name: Read local accounts
+      ansible.builtin.getent:
+        database: passwd
+        service: files
+      check_mode: false
+
+    # Login uids only: system accounts can't collide with realm users.
+    - name: Pick the local login accounts
+      ansible.builtin.set_fact:
+        freeipa_client__local_logins: >-
+          {%- set out = [] -%}
+          {%- for name, fields in ansible_facts.getent_passwd.items() -%}
+          {%- if 1000 <= (fields[1] | int) < 60000 -%}{{ out.append(name) }}{%- endif -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: Look each one up in the realm
+      ansible.builtin.command:
+        argv: [getent, -s, sss, passwd, "{{ item }}"]
+      loop: "{{ freeipa_client__local_logins }}"
+      register: freeipa_client__realm_lookup
+      changed_when: false
+      failed_when: freeipa_client__realm_lookup.rc not in [0, 2]
+      check_mode: false
+
+    - name: Refuse local accounts named like realm users
+      ansible.builtin.assert:
+        that: freeipa_client__shadowed | length == 0
+        fail_msg: >-
+          Local account(s) {{ freeipa_client__shadowed | join(', ') }} hide
+          the realm user(s) of the same name. Rename or remove the local
+          account (moving its files to the realm uid), or set
+          freeipa_client_check_shadowed_users: false.
+        quiet: true
+      vars:
+        freeipa_client__shadowed: >-
+          {{ freeipa_client__realm_lookup.results | selectattr('rc', 'equalto', 0)
+             | map(attribute='item') | list }}

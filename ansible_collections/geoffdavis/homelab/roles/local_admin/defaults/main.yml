@@ -1,0 +1,11 @@
+---
+# defaults/main.yml — local_admin
+#
+# A local administrator that works when the directory (FreeIPA, LDAP) does
+# not: key-only ssh and passwordless sudo. Automation connects as it, and
+# no person's account has to be local. See README.md.
+#
+# Required (set in inventory): local_admin_authorized_keys.
+
+local_admin_user: localadmin
+local_admin_comment: Local administrator

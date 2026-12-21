@@ -14,20 +14,18 @@ console_server_baud: 115200
 
 # ── identity ──────────────────────────────────────────────────────────────
 # The name browsers use. It must sit under Authelia's session cookie domain
-# so the SSO cookie reaches it, and it is also the IPA
-# host name and the TLS certificate's subject.
+# so the SSO cookie reaches it, and it is also the TLS certificate's subject
+# and HTTP service principal; keep it equal to the host's IPA name.
 console_server_fqdn: "{{ ansible_host }}"
 
 # ── FreeIPA ───────────────────────────────────────────────────────────────
-# Required (set in inventory): console_server_ipa_domain,
-# console_server_ipa_realm, console_server_ipa_servers (list servers that
-# answer; an unreachable one only adds a timeout to every enrollment), and
-# the 1Password item and vault holding the IPA admin password,
-# console_server_ipa_admin_op_item / _op_vault.
+# The host must already be enrolled: run geoffdavis.homelab.freeipa_client
+# first, with an HBAC rule letting console_server_ipa_group onto the host.
+# Required (set in the play): console_server_ipa_admin_password.
 #
-# IPA group allowed on the box (HBAC: sshd + login) and, through an Authelia
-# access rule outside this role, into the web UI. Members are added to the
-# group; none by default.
+# IPA group allowed on the box (through freeipa_client's HBAC rule) and,
+# through an Authelia access rule outside this role, into the web UI.
+# Members are added to the group; none by default.
 console_server_ipa_group: console-users
 console_server_ipa_group_members: []
 

@@ -3,7 +3,7 @@
 # no defaults: they identify a deployment and come from inventory.
 argument_specs:
   main:
-    short_description: Serial console server (conserver + ttyd + nginx, Authelia SSO, FreeIPA).
+    short_description: Serial console server (conserver + ttyd + nginx, Authelia SSO) on a FreeIPA-enrolled host.
     options:
       console_server_consoles:
         type: list
@@ -27,27 +27,15 @@ argument_specs:
         type: int
       console_server_fqdn:
         type: str
-      console_server_ipa_domain:
+      console_server_ipa_admin_password:
         type: str
         required: true
-        description: FreeIPA DNS domain, e.g. ipa.example.net.
-      console_server_ipa_realm:
-        type: str
-        required: true
-        description: Kerberos realm, e.g. IPA.EXAMPLE.NET.
-      console_server_ipa_servers:
-        type: list
-        elements: str
-        required: true
-        description: FreeIPA servers to enrol against. List only servers that answer.
-      console_server_ipa_admin_op_vault:
-        type: str
-        required: true
-        description: 1Password vault holding the IPA admin password item.
-      console_server_ipa_admin_op_item:
-        type: str
-        required: true
-        description: 1Password item holding the IPA admin password (used to enrol the host and manage the group, HBAC rule and service).
+        no_log: true
+        description:
+          - >-
+            IPA admin password, used to manage the console group and the HTTP
+            service principal. Resolve it once per play (the same value
+            freeipa_client gets), not as a lazy lookup.
       console_server_ipa_group:
         type: str
       console_server_ipa_group_members:

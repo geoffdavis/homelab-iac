@@ -15,7 +15,8 @@ collection.
 | Role | Does |
 |---|---|
 | [`cloudflare_tunnel_ingress`](roles/cloudflare_tunnel_ingress/README.md) | Keeps a host's Cloudflare Tunnel ingress rules in sync with inventory (controller-side) |
-| [`console_server`](roles/console_server/README.md) | Serial console server: conserver + ttyd behind nginx with Authelia SSO, FreeIPA enrolment, break-glass port |
+| [`console_server`](roles/console_server/README.md) | Serial console server: conserver + ttyd behind nginx with Authelia SSO, break-glass port; on a host `freeipa_client` enrolled |
+| [`freeipa_client`](roles/freeipa_client/README.md) | Joins a Debian host to FreeIPA (via `ipaclient`), adds it to its host groups, ensures their HBAC rules, and refuses local accounts that hide realm users |
 | [`debian_autopatch`](roles/debian_autopatch/README.md) | unattended-upgrades on Debian-family hosts, with held packages and a reboot when one is required |
 | [`freeipa_autopatch`](roles/freeipa_autopatch/README.md) | Security-only dnf-automatic, daily netbird upgrade and a per-site staggered reboot on FreeIPA replica VMs |
 | [`freeipa_rsyslog`](roles/freeipa_rsyslog/README.md) | Forwards FreeIPA replica journals to a syslog catcher (RFC5424/TCP) and pins UTC |
@@ -26,6 +27,7 @@ collection.
 | [`unifi_network_firewall_group`](roles/unifi_network_firewall_group/README.md) | UniFi firewall address and port groups |
 | [`unifi_network_ip_reservation`](roles/unifi_network_ip_reservation/README.md) | NetBox DHCP reservations pushed to UniFi fixed-IP client settings |
 | [`unifi_network_port_forward`](roles/unifi_network_port_forward/README.md) | UniFi port-forward rules |
+| [`local_admin`](roles/local_admin/README.md) | A local, key-only admin account with passwordless sudo, for hosts whose people log in through FreeIPA |
 | [`jetkvm_macros`](roles/jetkvm_macros/README.md) | Merges a declared `keyboard_macros` set into JetKVM consoles, reboots to apply and verifies the reload |
 | [`zigbee_sniffer_capture`](roles/zigbee_sniffer_capture/README.md) | ZShark on a ConBee II feeding a tcpdump ring of Zigbee traffic |
 | [`zigbee_sniffer_display`](roles/zigbee_sniffer_display/README.md) | Status display for the sniffer on an Adafruit Mini PiTFT |

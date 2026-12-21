@@ -24,7 +24,8 @@ dependencies:
   # community.general.timezone (freeipa_rsyslog) and the onepassword lookup
   # (cloudflare_tunnel_ingress). Same range the private instance pins.
   community.general: ">=10.0.0,<14.0.0"
-  # ipagroup / ipahbacrule / ipaservice (console_server).
+  # ipaclient (freeipa_client); ipagroup / ipahostgroup / ipahbacrule /
+  # ipaservice (freeipa_client, console_server).
   freeipa.ansible_freeipa: ">=1.18.0,<2.0.0"
 repository: https://github.com/geoffdavis/homelab-iac
 issues: https://github.com/geoffdavis/homelab-iac/issues

@@ -1,0 +1,43 @@
+---
+- name: Refuse an empty key list
+  ansible.builtin.assert:
+    that: local_admin_authorized_keys | length > 0
+    fail_msg: local_admin_authorized_keys is empty; the account could not be logged in to.
+    quiet: true
+
+# "*" is no valid password hash, so password logins are impossible, but the
+# account is not "locked" (a leading "!"), which some sshd/PAM setups also
+# apply to key logins.
+- name: Create the account
+  ansible.builtin.user:
+    name: "{{ local_admin_user }}"
+    comment: "{{ local_admin_comment }}"
+    shell: /bin/bash
+    create_home: true
+    password: "*"
+    update_password: on_create
+
+- name: Create the ssh directory
+  ansible.builtin.file:
+    path: ~{{ local_admin_user }}/.ssh
+    state: directory
+    owner: "{{ local_admin_user }}"
+    group: "{{ local_admin_user }}"
+    mode: "0700"
+
+- name: Install the authorized keys
+  ansible.builtin.copy:
+    content: "{{ local_admin_authorized_keys | join('\n') }}\n"
+    dest: ~{{ local_admin_user }}/.ssh/authorized_keys
+    owner: "{{ local_admin_user }}"
+    group: "{{ local_admin_user }}"
+    mode: "0600"
+
+- name: Allow passwordless sudo
+  ansible.builtin.copy:
+    content: "{{ local_admin_user }} ALL=(ALL) NOPASSWD: ALL\n"
+    dest: /etc/sudoers.d/050-{{ local_admin_user }}
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s

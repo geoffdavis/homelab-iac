@@ -24,6 +24,18 @@
     name: "{{ zigbee_sniffer_capture_packages }}"
     state: present
 
+- name: Create the ZShark account
+  ansible.builtin.user:
+    name: "{{ zigbee_sniffer_capture_zshark_user }}"
+    system: true
+    groups: [dialout]
+    append: true
+    home: /var/lib/{{ zigbee_sniffer_capture_zshark_user }}
+    create_home: true
+    shell: /usr/sbin/nologin
+    comment: ZShark Zigbee sniffer
+  when: zigbee_sniffer_capture_zshark_user_create
+
 - name: Install the ZShark unit
   ansible.builtin.template:
     src: zshark.service.j2

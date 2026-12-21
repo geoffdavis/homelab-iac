@@ -10,9 +10,11 @@ An always-on Zigbee capture on a Raspberry Pi with a ConBee II:
   `/var/lib/zigbee-capture`. A drop-in moves the last run to `prev/` on
   start, because tcpdump starts again at `pcap00`.
 
-Required: `zigbee_sniffer_capture_device` (the ConBee's by-id path),
-`zigbee_sniffer_capture_channel` (must follow the Zigbee network's channel)
-and `zigbee_sniffer_capture_zshark_user` (the account ZShark runs as).
+Required: `zigbee_sniffer_capture_device` (the ConBee's by-id path) and
+`zigbee_sniffer_capture_channel` (must follow the Zigbee network's channel).
+ZShark runs as `zigbee_sniffer_capture_zshark_user` (default `zshark`), a
+system account in `dialout` that the role creates unless
+`zigbee_sniffer_capture_zshark_user_create` is false.
 
 Restarting either service (a unit change) leaves a few seconds' gap; the
 previous ring is kept.

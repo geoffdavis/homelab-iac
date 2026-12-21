@@ -1,0 +1,29 @@
+---
+- name: Hold the admin password for this role's tasks
+  ansible.builtin.set_fact:
+    freeipa_client__admin_password: "{{ freeipa_client_admin_password }}"
+  no_log: true
+
+# ipaclient's own test step reports an already enrolled host and skips the
+# join, so this is safe to run on every play. The password goes to its
+# modules, not onto a command line.
+- name: Join the realm
+  ansible.builtin.include_role:
+    name: freeipa.ansible_freeipa.ipaclient
+  vars:
+    ipaclient_domain: "{{ freeipa_client_domain }}"
+    ipaclient_realm: "{{ freeipa_client_realm }}"
+    ipaclient_servers: "{{ freeipa_client_servers }}"
+    ipaclient_hostname: "{{ freeipa_client_hostname }}"
+    ipaclient_mkhomedir: "{{ freeipa_client_mkhomedir }}"
+    ipaclient_no_ntp: "{{ freeipa_client_no_ntp }}"
+    ipaadmin_principal: admin
+    ipaadmin_password: "{{ freeipa_client__admin_password }}"
+    state: present
+
+- name: Realm objects for this host
+  ansible.builtin.import_tasks: realm.yml
+
+- name: Shadowed realm users
+  ansible.builtin.import_tasks: shadowed_users.yml
+  when: freeipa_client_check_shadowed_users
