@@ -7,6 +7,12 @@
   role's read of the inventory-wide `site` variable, and
   `freeipa_autopatch_reboot_site_offset_hours` now defaults to `{}`: set both
   in inventory.
+- Add `console_server`. Now required, no longer defaulted to the author's
+  values: the FreeIPA domain, realm and servers, the IPA admin and break-glass
+  1Password items/vaults, and `console_server_authelia_url`;
+  `console_server_ipa_group_members` defaults to `[]`. New collection
+  dependency: `freeipa.ansible_freeipa`. Deployed comments and one index-page
+  phrase no longer describe the author's deployment.
 - Remove the `netbox_reservations` filter plugin (`udm_reservation_backfill_plan`,
   `udm_dhcp_range_plan`) and its tests. Its only user was a one-time
   UDM -> NetBox reservation backfill that is being retired rather than

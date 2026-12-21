@@ -98,8 +98,12 @@ ansible-galaxy collection install --force -r collections/requirements.yml
 3. In the consumer: bump the pin, set the options the role now requires in
    inventory, and point playbooks at `geoffdavis.homelab.<role>`.
 4. **Gate:** `--check --diff` from the collection against the real inventory
-   shows no changes. Rendered files must come out byte-identical, so keep
-   template text (comments included) unchanged during the move.
+   shows no changes, or only the changes the PR lists as intended. Keep
+   rendered files byte-identical by default, so the diff stays empty and
+   anything in it is a surprise. When a move deliberately changes deployed
+   output (scrubbing instance details from a deployed comment, or fixing a
+   bug found along the way), list each change in the PR, and the gate's
+   diff must show exactly those and nothing else.
 5. Delete the consumer's local copy of the role in the same PR.
 
 ## Security boundary

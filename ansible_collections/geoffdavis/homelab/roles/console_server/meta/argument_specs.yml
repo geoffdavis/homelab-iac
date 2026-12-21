@@ -1,0 +1,83 @@
+---
+# Validated at role entry. The FreeIPA, Authelia and 1Password settings have
+# no defaults: they identify a deployment and come from inventory.
+argument_specs:
+  main:
+    short_description: Serial console server (conserver + ttyd + nginx, Authelia SSO, FreeIPA).
+    options:
+      console_server_consoles:
+        type: list
+        elements: dict
+        required: true
+        description: Serial ports to serve. Each needs name, channel and device; baud is optional.
+        options:
+          name:
+            type: str
+            required: true
+          channel:
+            type: str
+            required: true
+          device:
+            type: str
+            required: true
+          baud:
+            type: int
+            required: false
+      console_server_baud:
+        type: int
+      console_server_fqdn:
+        type: str
+      console_server_ipa_domain:
+        type: str
+        required: true
+        description: FreeIPA DNS domain, e.g. ipa.example.net.
+      console_server_ipa_realm:
+        type: str
+        required: true
+        description: Kerberos realm, e.g. IPA.EXAMPLE.NET.
+      console_server_ipa_servers:
+        type: list
+        elements: str
+        required: true
+        description: FreeIPA servers to enrol against. List only servers that answer.
+      console_server_ipa_admin_op_vault:
+        type: str
+        required: true
+        description: 1Password vault holding the IPA admin password item.
+      console_server_ipa_admin_op_item:
+        type: str
+        required: true
+        description: 1Password item holding the IPA admin password (used to enrol the host and manage the group, HBAC rule and service).
+      console_server_ipa_group:
+        type: str
+      console_server_ipa_group_members:
+        type: list
+        elements: str
+        default: []
+        description: IPA users to add to console_server_ipa_group.
+      console_server_ttyd_version:
+        type: str
+      console_server_ttyd_sha256:
+        type: str
+      console_server_authelia_url:
+        type: str
+        required: true
+        description: Authelia portal URL, e.g. https://auth.example.net.
+      console_server_resolvers:
+        type: list
+        elements: str
+        description:
+          - DNS servers nginx uses to resolve console_server_authelia_url per request.
+          - Defaults to the host's IPv4 nameservers (needs gathered facts). Must not be empty.
+      console_server_breakglass_port:
+        type: int
+      console_server_breakglass_user:
+        type: str
+      console_server_breakglass_op_vault:
+        type: str
+        required: true
+        description: 1Password vault holding the break-glass password item.
+      console_server_breakglass_op_item:
+        type: str
+        required: true
+        description: 1Password item holding the break-glass basic-auth password.

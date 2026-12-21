@@ -1,0 +1,128 @@
+---
+- name: Install nginx
+  ansible.builtin.apt:
+    name: [nginx, python3-passlib]
+    state: present
+
+- name: Read the break-glass password from 1Password
+  ansible.builtin.set_fact:
+    console_server_breakglass_password: >-
+      {{ lookup('community.general.onepassword', console_server_breakglass_op_item,
+                field='password', vault=console_server_breakglass_op_vault) }}
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Set the break-glass login
+  community.general.htpasswd:
+    path: /etc/nginx/console-server.htpasswd
+    name: "{{ console_server_breakglass_user }}"
+    password: "{{ console_server_breakglass_password }}"
+    crypt_scheme: bcrypt
+    owner: root
+    group: www-data
+    mode: "0640"
+  no_log: true
+
+# The break-glass server accepts every account in this file, so a renamed
+# break-glass user must not leave the old account behind.
+- name: Read the break-glass password file
+  ansible.builtin.slurp:
+    src: /etc/nginx/console-server.htpasswd
+  register: console_server_htpasswd
+  failed_when: false
+  check_mode: false
+
+- name: Remove break-glass accounts other than the configured one
+  community.general.htpasswd:
+    path: /etc/nginx/console-server.htpasswd
+    name: "{{ item }}"
+    state: absent
+    owner: root
+    group: www-data
+    mode: "0640"
+  loop: >-
+    {{ ((console_server_htpasswd.content | default('') | b64decode).splitlines()
+        | select('search', ':') | map('split', ':') | map('first') | list)
+       | reject('equalto', console_server_breakglass_user) | list }}
+  no_log: true
+
+- name: Create the web root
+  ansible.builtin.file:
+    path: /var/www/console-server
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the port list page
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: /var/www/console-server/index.html
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the shared console locations
+  ansible.builtin.template:
+    src: console-server-locations.conf.j2
+    dest: /etc/nginx/snippets/console-server-locations.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Configure the console site
+  ansible.builtin.template:
+    src: nginx-console-server.conf.j2
+    dest: /etc/nginx/sites-available/console-server
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Enable the console site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/console-server
+    dest: /etc/nginx/sites-enabled/console-server
+    state: link
+  notify: Reload nginx
+
+- name: Disable the stock default site
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload nginx
+
+# Backstop for anything else that fails nginx at boot: keep retrying
+# instead of staying failed until someone notices.
+- name: Create the nginx unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Restart nginx when it fails
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nginx.service.d/console-server-restart.conf
+    content: |
+      # Managed by the geoffdavis.homelab.console_server Ansible role.
+      [Unit]
+      StartLimitIntervalSec=0
+
+      [Service]
+      Restart=on-failure
+      RestartSec=10s
+    owner: root
+    group: root
+    mode: "0644"
+  register: console_server_nginx_dropin
+
+- name: Run nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    enabled: true
+    state: started
+    daemon_reload: "{{ console_server_nginx_dropin is changed }}"
