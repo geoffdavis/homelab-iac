@@ -1,0 +1,10 @@
+---
+argument_specs:
+  main:
+    short_description: Skip hosts whose NetBox status says they aren't expected to be reachable.
+    description:
+      - >-
+        Ends the play for any host whose NetBox device status is set and is
+        neither active nor staged. Hosts with no status (static inventory)
+        are left alone. Use it from pre_tasks with gather_facts false.
+    options: {}

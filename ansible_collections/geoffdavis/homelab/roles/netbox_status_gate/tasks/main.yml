@@ -1,0 +1,6 @@
+---
+- name: Skip hosts NetBox doesn't consider reachable (only active/staged are expected up)
+  when:
+    - status is defined
+    - status.value not in ['active', 'staged']
+  ansible.builtin.meta: end_host
