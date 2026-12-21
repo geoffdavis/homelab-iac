@@ -63,6 +63,12 @@ argument_specs:
         type: str
         required: true
         description: Authelia portal URL, e.g. https://auth.example.net.
+      console_server_resolvers:
+        type: list
+        elements: str
+        description:
+          - DNS servers nginx uses to resolve console_server_authelia_url per request.
+          - Defaults to the host's IPv4 nameservers (needs gathered facts). Must not be empty.
       console_server_breakglass_port:
         type: int
       console_server_breakglass_user:

@@ -38,6 +38,12 @@ console_server_ttyd_sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f
 # Required (set in inventory): console_server_authelia_url, the Authelia
 # portal whose auth-request endpoint nginx uses.
 #
+# DNS servers nginx uses to resolve the Authelia URL at request time (so an
+# unresolvable name can't stop nginx starting). Defaults to the host's IPv4
+# nameservers from its facts: an upstream IPv6 resolver may not know
+# internal names. Needs gathered facts, or set it explicitly.
+console_server_resolvers: "{{ ansible_facts.dns.nameservers | default([]) | select('match', '^[0-9.]+$') | list }}"
+
 # Break-glass: HTTP basic auth on its own port, always available, and where
 # the SSO port sends you when Authelia cannot be reached. Required (set in
 # inventory): the 1Password item and vault holding its password,

@@ -59,7 +59,15 @@ server {
     location = /internal/authelia/authz {
         internal;
         auth_request off;
-        proxy_pass {{ console_server_authelia_url }}/api/authz/auth-request;
+        # Resolved per request, not at startup: a literal host in proxy_pass
+        # is resolved when nginx loads its config, so an unresolvable portal
+        # name at boot stops nginx entirely, break-glass included. With a
+        # variable, a failed lookup only fails this subrequest, which sends
+        # the request to break-glass like any other Authelia outage.
+        resolver {{ console_server_resolvers | join(' ') }} valid=30s ipv6=off;
+        resolver_timeout 3s;
+        set $console_server_authelia "{{ console_server_authelia_url }}";
+        proxy_pass $console_server_authelia/api/authz/auth-request;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_set_header X-Original-Method $request_method;

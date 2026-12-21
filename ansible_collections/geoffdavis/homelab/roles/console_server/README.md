@@ -67,6 +67,13 @@ no identity provider. If the auth subrequest on `:443` fails outright
 (Authelia unreachable or broken), nginx sends the browser to the
 break-glass port instead of showing an error.
 
+nginx resolves the Authelia URL per request (`resolver` with
+`console_server_resolvers`), not when it loads its config. Otherwise a name
+that doesn't resolve at boot stops nginx from starting at all, break-glass
+included; this way a failed lookup is just another Authelia outage. A
+systemd drop-in also restarts nginx whenever it fails
+(`Restart=on-failure`, no start limit).
+
 ## Variables
 
 | Variable | Default | Description |
@@ -82,6 +89,7 @@ break-glass port instead of showing an error.
 | `console_server_ipa_group_members` | `[]` | Users added to the group. |
 | `console_server_ttyd_version` / `_sha256` | `1.7.7` / pinned | ttyd release and its checksum. |
 | `console_server_authelia_url` | **required** | Authelia portal URL. |
+| `console_server_resolvers` | host's IPv4 nameservers | DNS servers for the per-request Authelia lookup. Needs gathered facts, or set it. |
 | `console_server_breakglass_port` | `8443` | Break-glass HTTPS port. |
 | `console_server_breakglass_user` | `console` | Break-glass basic-auth user. |
 | `console_server_breakglass_op_item` / `_op_vault` | **required** | 1Password item and vault holding the break-glass password. |

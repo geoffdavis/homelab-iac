@@ -1,4 +1,14 @@
 ---
+- name: Require DNS servers for the per-request Authelia lookup
+  ansible.builtin.assert:
+    that:
+      - console_server_resolvers | length > 0
+    fail_msg: >-
+      console_server_resolvers is empty: the host has no IPv4 nameserver in
+      its facts (or facts weren't gathered). Set console_server_resolvers in
+      inventory.
+    quiet: true
+
 - name: Refuse console names that are not safe in paths, unit names and URLs
   ansible.builtin.assert:
     that:

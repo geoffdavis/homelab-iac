@@ -71,8 +71,35 @@
     state: absent
   notify: Reload nginx
 
+# Backstop for anything else that fails nginx at boot: keep retrying
+# instead of staying failed until someone notices.
+- name: Create the nginx unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Restart nginx when it fails
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nginx.service.d/console-server-restart.conf
+    content: |
+      # Managed by the geoffdavis.homelab.console_server Ansible role.
+      [Unit]
+      StartLimitIntervalSec=0
+
+      [Service]
+      Restart=on-failure
+      RestartSec=10s
+    owner: root
+    group: root
+    mode: "0644"
+  register: console_server_nginx_dropin
+
 - name: Run nginx
   ansible.builtin.systemd_service:
     name: nginx
     enabled: true
     state: started
+    daemon_reload: "{{ console_server_nginx_dropin is changed }}"
