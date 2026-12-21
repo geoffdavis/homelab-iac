@@ -1,0 +1,13 @@
+---
+# NetBox delivers status as {value, label}; a plain string is accepted too.
+# Unset/None (e.g. static inventory, which carries no status) never skips.
+- name: Skip hosts NetBox doesn't consider reachable (only active/staged are expected up)
+  vars:
+    netbox_status_gate__value: >-
+      {{ netbox_status_gate_status.value
+         if netbox_status_gate_status is mapping
+         else netbox_status_gate_status }}
+  when:
+    - netbox_status_gate_status | default(none) is not none
+    - netbox_status_gate__value not in ['active', 'staged']
+  ansible.builtin.meta: end_host

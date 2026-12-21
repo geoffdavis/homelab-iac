@@ -7,6 +7,14 @@
   role's read of the inventory-wide `site` variable, and
   `freeipa_autopatch_reboot_site_offset_hours` now defaults to `{}`: set both
   in inventory.
+- Add the NetBox filter plugins (`netbox_sync`: `netbox_dns_records_to_udm`,
+  `dns_in_zone`, `dns_external_dns_owned_keys`, `dns_exclude_owned`,
+  `dns_orphans`; `netbox_reservations`: `udm_reservation_backfill_plan`,
+  `udm_dhcp_range_plan`) with their unit tests, on documentation addresses.
+- Add `netbox_status_gate`, a role form of the shared NetBox status gate
+  (previously a task file imported by playbooks). It reads the declared
+  option `netbox_status_gate_status`, not the ambient `status`; map it in
+  inventory (`"{{ status | default(none) }}"`).
 - Add `freeipa_rsyslog` and `cloudflare_tunnel_ingress`. Both gain
   `meta/argument_specs.yml`. Now required, no longer defaulted to the
   author's values: `freeipa_rsyslog_target`,

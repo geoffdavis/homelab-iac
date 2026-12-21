@@ -19,10 +19,25 @@ collection.
 | [`freeipa_autopatch`](roles/freeipa_autopatch/README.md) | Security-only dnf-automatic, daily netbird upgrade and a per-site staggered reboot on FreeIPA replica VMs |
 | [`freeipa_rsyslog`](roles/freeipa_rsyslog/README.md) | Forwards FreeIPA replica journals to a syslog catcher (RFC5424/TCP) and pins UTC |
 | [`freeipa_metrics`](roles/freeipa_metrics/README.md) | node_exporter plus ipa-healthcheck and netbird textfile metrics on FreeIPA replicas |
+| [`netbox_status_gate`](roles/netbox_status_gate/README.md) | Skips hosts whose NetBox status isn't `active`/`staged`, before connecting; import from `pre_tasks` |
 | [`jetkvm_macros`](roles/jetkvm_macros/README.md) | Merges a declared `keyboard_macros` set into JetKVM consoles, reboots to apply and verifies the reload |
 | [`zigbee_sniffer_capture`](roles/zigbee_sniffer_capture/README.md) | ZShark on a ConBee II feeding a tcpdump ring of Zigbee traffic |
 | [`zigbee_sniffer_display`](roles/zigbee_sniffer_display/README.md) | Status display for the sniffer on an Adafruit Mini PiTFT |
 | [`zigbee_sniffer_wifi`](roles/zigbee_sniffer_wifi/README.md) | Wi-Fi watchdog, power save off and a persistent journal for a Wi-Fi-only Pi |
+
+## Filter plugins
+
+| Filter | Does |
+|---|---|
+| `geoffdavis.homelab.netbox_dns_records_to_udm` | netbox-dns `Record` objects to UniFi static-DNS records |
+| `geoffdavis.homelab.dns_in_zone` | Records at or under a zone (dot-aware suffix match) |
+| `geoffdavis.homelab.dns_external_dns_owned_keys` | Names owned by external-dns, decoded from its TXT registry |
+| `geoffdavis.homelab.dns_exclude_owned` | Drop records whose key is in an exclusion list |
+| `geoffdavis.homelab.dns_orphans` | Records present only on the UDM (key + type identity) |
+| `geoffdavis.homelab.udm_reservation_backfill_plan` | Plan the NetBox writes that mirror the UDM's fixed-IP clients |
+| `geoffdavis.homelab.udm_dhcp_range_plan` | Plan NetBox IP ranges for the UDM's DHCP pools |
+
+Unit tests are in `tests/unit/plugins/filter/` (`ansible-test units`).
 
 ## Install
 

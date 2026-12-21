@@ -4,34 +4,40 @@
 # identifies a particular network: private and overlay addresses, internal
 # names, MACs and password-manager references. Instance values belong in the
 # private repo that consumes this one, never here. Examples use the
-# documentation ranges (RFC 5737 / RFC 3849) and example.net/.org/.com.
+# documentation ranges (RFC 5737 / RFC 3849), RFC 7042 documentation MACs
+# (00:00:5e:00:53:xx) and example.net/.org/.com.
 
 title = "homelab-iac public-repo guard"
 
 [extend]
 useDefault = true
 
+# Every group in these rules is non-capturing (?:...): gitleaks treats a
+# rule's first capture group as the secret, and the allowlist below is
+# matched against that, so a capturing group would make the allowlist
+# compare against a fragment (e.g. "53:" of a MAC) and never match.
+
 [[rules]]
 id = "private-ipv4"
 description = "RFC 1918 address; use 192.0.2.0/24, 198.51.100.0/24 or 203.0.113.0/24 in examples"
 # Whole four-part addresses only: a three-part form also matched version
 # numbers such as `==10.4.0`. Partial prefixes (`172.16.5`) are not caught.
-regex = '''\b(10(\.\d{1,3}){3}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|192\.168(\.\d{1,3}){2})\b'''
+regex = '''\b(?:10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2})\b'''
 
 [[rules]]
 id = "cgnat-ipv4"
 description = "100.64.0.0/10 address (overlay networks such as netbird or tailscale)"
-regex = '''\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d{1,3}){2}\b'''
+regex = '''\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2}\b'''
 
 [[rules]]
 id = "overlay-fqdn"
 description = "Overlay-network peer name"
-regex = '''[a-z0-9-]+\.(netbird\.cloud|ts\.net)\b'''
+regex = '''[a-z0-9-]+\.(?:netbird\.cloud|ts\.net)\b'''
 
 [[rules]]
 id = "internal-domain"
 description = "Internal DNS zone"
-regex = '''\.(mgmt|iot|admin)\.home\b'''
+regex = '''\.(?:mgmt|iot|admin)\.home\b'''
 
 [[rules]]
 id = "onepassword-ref"
@@ -41,15 +47,16 @@ regex = '''op://[^\s"']+'''
 [[rules]]
 id = "mac-address"
 description = "MAC address"
-regex = '''(?i)\b([0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b'''
+regex = '''(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b'''
 
 [allowlist]
-description = "Documentation ranges and this file's own patterns"
+description = "Documentation addresses (RFC 5737, 3849, 7042) and this file's own patterns"
 paths = ['''^\.gitleaks\.toml$''']
 regexes = [
   '''192\.0\.2\.''',
   '''198\.51\.100\.''',
   '''203\.0\.113\.''',
   '''2001:db8:''',
+  '''(?i)00[:-]00[:-]5e[:-]00[:-]53[:-]''',  # RFC 7042 documentation MACs
   '''example\.(net|org|com)''',
 ]
