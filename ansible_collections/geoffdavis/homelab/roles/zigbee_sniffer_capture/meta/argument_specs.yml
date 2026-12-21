@@ -1,0 +1,25 @@
+---
+# Shape-only validation at role entry, same convention as the other roles.
+argument_specs:
+  main:
+    short_description: ZShark + tcpdump ring capture for a ConBee II Zigbee sniffer.
+    options:
+      zigbee_sniffer_capture_device:
+        type: str
+        required: true
+        description: The ConBee's /dev/serial/by-id path.
+      zigbee_sniffer_capture_channel:
+        type: int
+        required: true
+        description: Zigbee channel; must match ZHA's.
+      zigbee_sniffer_capture_zshark_user:
+        type: str
+        required: true
+        description: Account ZShark runs as. It must exist on the host and be able to open the ConBee (dialout group).
+      zigbee_sniffer_capture_apt_key:
+        type: str
+      zigbee_sniffer_capture_apt_repo:
+        type: str
+      zigbee_sniffer_capture_packages:
+        type: list
+        elements: str
