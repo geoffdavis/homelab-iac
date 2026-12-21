@@ -12,8 +12,24 @@
 # inventory, so a change of upstream is a host_vars edit.
 
 - name: Skip hosts that have not opted in
-  ansible.builtin.meta: end_host
+  # end_role, not end_host: a host that doesn't manage a tunnel must still
+  # run whatever else the play does.
+  ansible.builtin.meta: end_role
   when: not (cloudflare_tunnel_ingress_enabled | bool)
+
+- name: Pre-flight — assert the account and credential are set
+  # Required only for enabled hosts, so they're checked here rather than as
+  # required options in argument_specs (which run before the opt-in skip).
+  ansible.builtin.assert:
+    that:
+      - cloudflare_tunnel_ingress_account_id | default('') | length > 0
+      - cloudflare_tunnel_ingress_token_op_item | default('') | length > 0
+      - cloudflare_tunnel_ingress_token_op_vault | default('') | length > 0
+    fail_msg: >-
+      {{ inventory_hostname }} has cloudflare_tunnel_ingress_enabled: true but
+      cloudflare_tunnel_ingress_account_id, _token_op_item or _token_op_vault
+      is unset. Set them in inventory.
+    quiet: true
 
 - name: Pre-flight — assert rules list is non-empty
   ansible.builtin.assert:
@@ -148,8 +164,12 @@
   ansible.builtin.set_fact:
     cloudflare_tunnel_ingress__desired_ingress: "{{ cloudflare_tunnel_ingress_rules + [cloudflare_tunnel_ingress_catchall] }}"
 
-- name: Capture current ingress + warp-routing for the diff + preservation
+- name: Capture the current config for the diff and for preservation
+  # The PUT replaces the tunnel's whole configuration, so everything this
+  # role doesn't manage (warp-routing, top-level originRequest, anything
+  # Cloudflare adds later) is carried over from what's there now.
   ansible.builtin.set_fact:
+    cloudflare_tunnel_ingress__current_full_config: "{{ cloudflare_tunnel_ingress__current_config.json.result.config | default({}, true) }}"
     cloudflare_tunnel_ingress__current_ingress: "{{ cloudflare_tunnel_ingress__current_config.json.result.config.ingress | default([]) }}"
     cloudflare_tunnel_ingress__current_warp_routing: "{{ cloudflare_tunnel_ingress__current_config.json.result.config['warp-routing'] | default({'enabled': false}) }}"
 
@@ -167,7 +187,7 @@
       - "Tunnel: {{ cloudflare_tunnel_ingress_tunnel_name }} (id: {{ cloudflare_tunnel_ingress__tunnel_id }})"
       - "Current ingress: {{ cloudflare_tunnel_ingress__current_ingress }}"
       - "Desired ingress: {{ cloudflare_tunnel_ingress__desired_ingress }}"
-      - "warp-routing (preserved): {{ cloudflare_tunnel_ingress__current_warp_routing }}"
+      - "Preserved from the current config: {{ cloudflare_tunnel_ingress__current_full_config | dict2items | rejectattr('key', 'equalto', 'ingress') | items2dict }}"
       - "Update needed: {{ cloudflare_tunnel_ingress__ingress_needs_update }}"
 
 - name: PUT updated ingress configuration
@@ -178,11 +198,13 @@
       Authorization: "Bearer {{ cloudflare_tunnel_ingress__api_token }}"
     body_format: json
     body:
-      config:
-        ingress: "{{ cloudflare_tunnel_ingress__desired_ingress }}"
-        # Preserve whatever warp-routing was in the current config —
-        # the role doesn't manage it, so don't accidentally clear it.
-        warp-routing: "{{ cloudflare_tunnel_ingress__current_warp_routing }}"
+      # The current config with only `ingress` replaced: the PUT replaces
+      # the whole configuration, and this role manages ingress alone.
+      # warp-routing keeps its previous default when the tunnel had none.
+      config: >-
+        {{ cloudflare_tunnel_ingress__current_full_config
+           | combine({'warp-routing': cloudflare_tunnel_ingress__current_warp_routing,
+                      'ingress': cloudflare_tunnel_ingress__desired_ingress}) }}
     status_code: 200
     return_content: true
   register: cloudflare_tunnel_ingress__put_result

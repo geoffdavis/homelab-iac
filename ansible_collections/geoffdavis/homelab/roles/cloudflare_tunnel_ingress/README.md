@@ -19,7 +19,10 @@ hosts that are never SSH targets.
 3. GETs the current ingress and warp-routing config.
 4. Builds the desired ingress: `cloudflare_tunnel_ingress_rules` with the
    catchall appended last.
-5. Shows the diff, and PUTs **only on drift**, preserving `warp-routing`.
+5. Shows the diff, and PUTs **only on drift**. The PUT replaces the tunnel's
+   whole configuration, so it sends the current config with only `ingress`
+   replaced: `warp-routing`, top-level `originRequest` and anything else
+   are preserved.
 6. Re-GETs and asserts the new ingress took effect (skipped in `--check`).
 
 `--check` is a real dry run: the GETs run, the diff is shown, nothing is
@@ -32,9 +35,9 @@ See `meta/argument_specs.yml` for the full list.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `cloudflare_tunnel_ingress_enabled` | `false` | Opt-in per host |
-| `cloudflare_tunnel_ingress_account_id` | **required** | Account that owns the tunnels |
-| `cloudflare_tunnel_ingress_token_op_item` | **required** | 1Password item with the API token |
-| `cloudflare_tunnel_ingress_token_op_vault` | **required** | Its vault |
+| `cloudflare_tunnel_ingress_account_id` | required when enabled | Account that owns the tunnels |
+| `cloudflare_tunnel_ingress_token_op_item` | required when enabled | 1Password item with the API token |
+| `cloudflare_tunnel_ingress_token_op_vault` | required when enabled | Its vault |
 | `cloudflare_tunnel_ingress_token_op_field` | `credential` | Field holding the token |
 | `cloudflare_tunnel_ingress_rules` | `[]` | Ordered rules before the catchall; first match wins |
 | `cloudflare_tunnel_ingress_tunnel_name` | `inventory_hostname` | Tunnel to manage |
@@ -77,4 +80,7 @@ cloudflare_tunnel_ingress_rules:
   the guard off to retire a tunnel.
 - **Exactly one tunnel must match** the name; zero or several fail with
   instructions for each case.
-- **warp-routing is preserved** from the current config on every PUT.
+- **Everything but ingress is preserved** from the current config on every
+  PUT.
+- **Hosts that haven't opted in** end the role (`end_role`), not the play,
+  and need none of the account or credential settings.

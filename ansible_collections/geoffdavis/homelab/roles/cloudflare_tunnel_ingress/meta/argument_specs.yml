@@ -15,16 +15,13 @@ argument_specs:
         description: Opt-in per host. With false the role does nothing for that host.
       cloudflare_tunnel_ingress_account_id:
         type: str
-        required: true
-        description: Cloudflare account ID that owns the tunnels.
+        description: Required when cloudflare_tunnel_ingress_enabled is true. Cloudflare account ID that owns the tunnels.
       cloudflare_tunnel_ingress_token_op_item:
         type: str
-        required: true
-        description: 1Password item holding a Cloudflare API token with Tunnel read/edit on the account.
+        description: Required when cloudflare_tunnel_ingress_enabled is true. 1Password item holding a Cloudflare API token with Tunnel read/edit on the account.
       cloudflare_tunnel_ingress_token_op_vault:
         type: str
-        required: true
-        description: 1Password vault containing that item.
+        description: Required when cloudflare_tunnel_ingress_enabled is true. 1Password vault containing that item.
       cloudflare_tunnel_ingress_token_op_field:
         type: str
         default: credential
