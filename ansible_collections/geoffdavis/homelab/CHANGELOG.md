@@ -7,5 +7,11 @@
   role's read of the inventory-wide `site` variable, and
   `freeipa_autopatch_reboot_site_offset_hours` now defaults to `{}`: set both
   in inventory.
+- Add `debian_autopatch`, `freeipa_metrics`, `zigbee_sniffer_capture`,
+  `zigbee_sniffer_display` and `zigbee_sniffer_wifi`.
+  `zigbee_sniffer_capture_zshark_user` no longer defaults to the author's
+  account and is now required. `freeipa_metrics` gains an
+  `argument_specs.yml`. Internal variables of the display and Wi-Fi roles
+  renamed to `<role>__*`; no option changes.
 - Add `jetkvm_macros`. Internal variables renamed from `_jetkvm_*` to
   `jetkvm_macros__*`; no option changes.

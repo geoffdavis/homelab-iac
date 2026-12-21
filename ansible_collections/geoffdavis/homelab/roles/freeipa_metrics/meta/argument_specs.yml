@@ -1,0 +1,39 @@
+---
+# Input schema, checked at role entry so a malformed override fails with a
+# per-key error before anything changes on the host.
+argument_specs:
+  main:
+    short_description: node_exporter plus ipa-healthcheck and netbird textfile metrics on FreeIPA replica VMs.
+    description:
+      - >-
+        Installs a vendored node_exporter release (EPEL 10 does not package it),
+        with the textfile collector enabled, and two timers that write
+        ipa-healthcheck and netbird overlay health as textfile metrics.
+      - >-
+        Opens no firewall ports: the exporter is meant to be scraped over an
+        overlay interface that the host's firewall already trusts.
+    options:
+      freeipa_metrics_node_exporter_version:
+        type: str
+        default: "1.9.1"
+        description: node_exporter release to install. Bump together with the checksum.
+      freeipa_metrics_node_exporter_sha256:
+        type: str
+        default: "becb950ee80daa8ae7331d77966d94a611af79ad0d3307380907e0ec08f5b4e8"
+        description: SHA-256 of the linux-amd64 release tarball for that version.
+      freeipa_metrics_port:
+        type: int
+        default: 9100
+        description: Port node_exporter listens on.
+      freeipa_metrics_textfile_dir:
+        type: path
+        default: /var/lib/node_exporter/textfile
+        description: Directory the textfile collector reads and the metric timers write.
+      freeipa_metrics_healthcheck_interval:
+        type: str
+        default: 30min
+        description: systemd interval between ipa-healthcheck runs. Each run queries 389-DS and the CA, so keep it modest.
+      freeipa_metrics_netbird_interval:
+        type: str
+        default: 1min
+        description: systemd interval between netbird overlay health checks.
