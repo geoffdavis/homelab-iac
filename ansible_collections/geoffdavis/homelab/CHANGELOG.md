@@ -7,6 +7,16 @@
   role's read of the inventory-wide `site` variable, and
   `freeipa_autopatch_reboot_site_offset_hours` now defaults to `{}`: set both
   in inventory.
+- Add the five `unifi_network_*` roles (`dhcp_pxe`, `dns_record`,
+  `firewall_group`, `ip_reservation`, `port_forward`), each with
+  `meta/argument_specs.yml`. No longer defaulted to the author's values, and
+  asserted for enabled hosts only: every role's `controller_url` and
+  `creds_op_item`/`_op_vault`; `dns_record`'s `netbox_url`,
+  `netbox_host_header`, `netbox_token_op_item`/`_op_vault` and
+  `managed_zone_suffix`; `ip_reservation`'s `netbox_url` and
+  `netbox_creds_op_item`/`_op_vault`. Internal `_udm_*` variables renamed to
+  `<role>__*`. `unifi_network_dns_record`'s reconcile drift test moves to
+  `tests/unit/roles/`.
 - Add the NetBox filter plugins (`netbox_sync`: `netbox_dns_records_to_udm`,
   `dns_in_zone`, `dns_external_dns_owned_keys`, `dns_exclude_owned`,
   `dns_orphans`; `netbox_reservations`: `udm_reservation_backfill_plan`,

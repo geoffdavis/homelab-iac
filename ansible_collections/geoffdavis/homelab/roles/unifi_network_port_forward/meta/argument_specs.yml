@@ -1,0 +1,42 @@
+---
+argument_specs:
+  main:
+    short_description: Reconcile UniFi port-forward rules.
+    options:
+      unifi_network_port_forward_enabled:
+        type: bool
+        default: false
+        description: Enabled. See defaults/main.yml.
+      unifi_network_port_forward_validate_certs:
+        type: bool
+        default: false
+        description: Validate certs. See defaults/main.yml.
+      unifi_network_port_forward_site:
+        type: str
+        default: default
+        description: Site. See defaults/main.yml.
+      unifi_network_port_forward_creds_username_field:
+        type: str
+        default: username
+        description: Creds username field. See defaults/main.yml.
+      unifi_network_port_forward_creds_password_field:
+        type: str
+        default: password
+        description: Creds password field. See defaults/main.yml.
+      unifi_network_port_forward_rules:
+        type: list
+        default: []
+        description: Rules. See defaults/main.yml.
+        elements: raw
+      unifi_network_port_forward_controller_url:
+        type: str
+        description: Required when unifi_network_port_forward_enabled is true. UniFi Network controller
+          base URL, e.g. https://192.0.2.1.
+      unifi_network_port_forward_creds_op_item:
+        type: str
+        description: Required when unifi_network_port_forward_enabled is true. 1Password item holding
+          the controller login (username/password fields).
+      unifi_network_port_forward_creds_op_vault:
+        type: str
+        description: Required when unifi_network_port_forward_enabled is true. 1Password vault containing
+          that item.

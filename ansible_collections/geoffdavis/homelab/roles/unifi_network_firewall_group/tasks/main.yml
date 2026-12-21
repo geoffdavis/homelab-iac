@@ -1,0 +1,148 @@
+---
+# unifi_network_firewall_group: idempotent firewall-group reconciliation
+# against the UDM Pro / UniFi Network controller's REST API.
+#
+# Flow:
+#   1. Pre-flight assert: groups list is non-empty and well-formed
+#   2. Resolve admin creds from 1Password
+#   3. Authenticate (POST /api/auth/login → cookie + X-CSRF-Token)
+#   4. GET /rest/firewallgroup (all existing groups on the site)
+#   5. For each group in unifi_network_firewall_group_groups:
+#        - state=present: POST (create) or PUT (update on drift)
+#        - state=absent:  DELETE if found, no-op if already absent
+#   6. Best-effort logout
+
+- name: "Block — UniFi firewall-group reconciliation"
+  when: unifi_network_firewall_group_enabled | bool
+  block:
+    - name: "Pre-flight — assert the instance settings are set"
+      # Required only for enabled hosts, so asserted here rather than as
+      # required options in argument_specs (which run before this block's
+      # opt-in condition).
+      ansible.builtin.assert:
+        that:
+          - unifi_network_firewall_group_controller_url | default('') | length > 0
+          - unifi_network_firewall_group_creds_op_item | default('') | length > 0
+          - unifi_network_firewall_group_creds_op_vault | default('') | length > 0
+        fail_msg: >-
+          unifi_network_firewall_group_enabled is true but one of unifi_network_firewall_group_controller_url, unifi_network_firewall_group_creds_op_item, unifi_network_firewall_group_creds_op_vault is unset. Set them in
+          inventory.
+        quiet: true
+
+    - name: "Pre-flight — assert groups list is a non-empty list of well-formed mappings"
+      ansible.builtin.assert:
+        that:
+          - unifi_network_firewall_group_groups is sequence
+          - unifi_network_firewall_group_groups is not string
+          - unifi_network_firewall_group_groups is not mapping
+          - unifi_network_firewall_group_groups | length > 0
+          - (unifi_network_firewall_group_groups | selectattr('name', 'undefined') | list | length) == 0
+          - (unifi_network_firewall_group_groups | selectattr('group_type', 'undefined') | list | length) == 0
+          - (unifi_network_firewall_group_groups | map(attribute='group_type')
+             | reject('in', ['address-group', 'ipv6-address-group', 'port-group']) | list | length) == 0
+          - (unifi_network_firewall_group_groups | rejectattr('state', 'defined') | selectattr('members', 'undefined') | list | length) == 0
+          - (unifi_network_firewall_group_groups | map(attribute='name') | unique | list | length)
+            == (unifi_network_firewall_group_groups | length)
+        fail_msg: |
+          unifi_network_firewall_group_groups must be a non-empty list of mappings,
+          each with: name (unique), group_type (address-group |
+          ipv6-address-group | port-group), and members (unless state: absent).
+
+    - name: "Fetch UniFi admin credentials from 1Password"
+      ansible.builtin.set_fact:
+        unifi_network_firewall_group__username: >-
+          {{ lookup('community.general.onepassword',
+                    unifi_network_firewall_group_creds_op_item,
+                    vault=unifi_network_firewall_group_creds_op_vault,
+                    field=unifi_network_firewall_group_creds_username_field) }}
+        unifi_network_firewall_group__password: >-
+          {{ lookup('community.general.onepassword',
+                    unifi_network_firewall_group_creds_op_item,
+                    vault=unifi_network_firewall_group_creds_op_vault,
+                    field=unifi_network_firewall_group_creds_password_field) }}
+      no_log: true
+      delegate_to: localhost
+      become: false
+
+    - name: "Authenticate against the UDM controller"
+      ansible.builtin.uri:
+        url: "{{ unifi_network_firewall_group_controller_url }}/api/auth/login"
+        method: POST
+        body_format: json
+        body:
+          username: "{{ unifi_network_firewall_group__username }}"
+          password: "{{ unifi_network_firewall_group__password }}"
+        validate_certs: "{{ unifi_network_firewall_group_validate_certs }}"
+        status_code: 200
+        return_content: false
+      register: unifi_network_firewall_group__login
+      delegate_to: localhost
+      become: false
+      no_log: true
+      check_mode: false
+      changed_when: false
+
+    - name: "Capture session cookie + CSRF token"
+      ansible.builtin.set_fact:
+        unifi_network_firewall_group__cookie: "{{ unifi_network_firewall_group__login.cookies_string }}"
+        unifi_network_firewall_group__csrf: "{{ unifi_network_firewall_group__login.x_csrf_token | default('') }}"
+      no_log: true
+
+    - name: "Assert CSRF token was returned"
+      ansible.builtin.assert:
+        that:
+          - unifi_network_firewall_group__csrf | length > 0
+        fail_msg: |
+          UDM login succeeded but no X-CSRF-Token header came back.
+          Check the auth flow manually:
+            curl -ks {{ unifi_network_firewall_group_controller_url }}/api/auth/login \
+              -H 'Content-Type: application/json' \
+              -d '{"username":"...","password":"..."}' -i
+
+    # check_mode: false — same rationale as the login task above: `uri`
+    # skips non-GET requests under --check, but ALSO skips a plain GET
+    # unless forced. Without this, --check crashes reconcile_one.yml
+    # (unifi_network_firewall_group__existing.json doesn't exist on the empty skip-stub result)
+    # before it ever gets to compute a diff — found live during home-iac
+    # migration Task 1 Step 6 dry-run verification (see
+    # docs/superpowers/plans/2026-08-21-netbox-udm-sync.md); the read
+    # itself changes nothing on the controller, so forcing it through in
+    # check mode is safe.
+    - name: "GET current firewall groups"
+      ansible.builtin.uri:
+        url: "{{ unifi_network_firewall_group_controller_url }}/proxy/network/api/s/{{ unifi_network_firewall_group_site }}/rest/firewallgroup"
+        method: GET
+        headers:
+          Cookie: "{{ unifi_network_firewall_group__cookie }}"
+          X-CSRF-Token: "{{ unifi_network_firewall_group__csrf }}"
+        validate_certs: "{{ unifi_network_firewall_group_validate_certs }}"
+        status_code: 200
+        return_content: true
+      register: unifi_network_firewall_group__existing
+      delegate_to: localhost
+      become: false
+      no_log: true
+      check_mode: false
+
+    - name: "Reconcile each firewall group"
+      ansible.builtin.include_tasks: reconcile_one.yml
+      loop: "{{ unifi_network_firewall_group_groups }}"
+      loop_control:
+        loop_var: unifi_network_firewall_group__group
+        label: "{{ unifi_network_firewall_group__group.name }} ({{ unifi_network_firewall_group__group.state | default('present') }})"
+
+    - name: "Logout (best-effort session cleanup)"
+      ansible.builtin.uri:
+        url: "{{ unifi_network_firewall_group_controller_url }}/api/auth/logout"
+        method: POST
+        headers:
+          Cookie: "{{ unifi_network_firewall_group__cookie }}"
+          X-CSRF-Token: "{{ unifi_network_firewall_group__csrf }}"
+        validate_certs: "{{ unifi_network_firewall_group_validate_certs }}"
+        status_code: [200, 204]
+      delegate_to: localhost
+      become: false
+      failed_when: false
+      no_log: true
+      check_mode: false
+      changed_when: false

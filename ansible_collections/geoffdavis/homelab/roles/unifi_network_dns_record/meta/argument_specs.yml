@@ -1,0 +1,89 @@
+---
+argument_specs:
+  main:
+    short_description: Reconcile UniFi static DNS records from host vars or from NetBox (netbox-dns).
+    options:
+      unifi_network_dns_record_enabled:
+        type: bool
+        default: false
+        description: Enabled. See defaults/main.yml.
+      unifi_network_dns_record_validate_certs:
+        type: bool
+        default: false
+        description: Validate certs. See defaults/main.yml.
+      unifi_network_dns_record_site:
+        type: str
+        default: default
+        description: Site. See defaults/main.yml.
+      unifi_network_dns_record_creds_username_field:
+        type: str
+        default: username
+        description: Creds username field. See defaults/main.yml.
+      unifi_network_dns_record_creds_password_field:
+        type: str
+        default: password
+        description: Creds password field. See defaults/main.yml.
+      unifi_network_dns_record_source:
+        type: str
+        default: static
+        description: Source. See defaults/main.yml.
+      unifi_network_dns_record_records:
+        type: list
+        default: []
+        description: Records. See defaults/main.yml.
+        elements: raw
+      unifi_network_dns_record_netbox_validate_certs:
+        type: bool
+        default: true
+        description: Netbox validate certs. See defaults/main.yml.
+      unifi_network_dns_record_netbox_token_op_field:
+        type: str
+        default: token
+        description: Netbox token op field. See defaults/main.yml.
+      unifi_network_dns_record_netbox_records_endpoint:
+        type: str
+        default: /api/plugins/netbox-dns/records/
+        description: Netbox records endpoint. See defaults/main.yml.
+      unifi_network_dns_record_netbox_page_limit:
+        type: int
+        default: 200
+        description: Netbox page limit. See defaults/main.yml.
+      unifi_network_dns_record_netbox_max_pages:
+        type: int
+        default: 20
+        description: Netbox max pages. See defaults/main.yml.
+      unifi_network_dns_record_external_dns_heritage_marker:
+        type: str
+        default: heritage=external-dns
+        description: External dns heritage marker. See defaults/main.yml.
+      unifi_network_dns_record_controller_url:
+        type: str
+        description: Required when unifi_network_dns_record_enabled is true. UniFi Network controller
+          base URL, e.g. https://192.0.2.1.
+      unifi_network_dns_record_creds_op_item:
+        type: str
+        description: Required when unifi_network_dns_record_enabled is true. 1Password item holding the
+          controller login (username/password fields).
+      unifi_network_dns_record_creds_op_vault:
+        type: str
+        description: Required when unifi_network_dns_record_enabled is true. 1Password vault containing
+          that item.
+      unifi_network_dns_record_netbox_url:
+        type: str
+        description: Required when unifi_network_dns_record_enabled is true. NetBox base URL.
+      unifi_network_dns_record_netbox_host_header:
+        type: str
+        description: Required when unifi_network_dns_record_enabled is true. Host header to send to NetBox
+          (when reaching it by address or through a proxy).
+      unifi_network_dns_record_netbox_token_op_item:
+        type: str
+        description: Required when unifi_network_dns_record_enabled is true. 1Password item holding a
+          read-only NetBox API token.
+      unifi_network_dns_record_netbox_token_op_vault:
+        type: str
+        description: Required when unifi_network_dns_record_enabled is true. 1Password vault containing
+          that item.
+      unifi_network_dns_record_managed_zone_suffix:
+        type: str
+        description: Required when unifi_network_dns_record_enabled is true. DNS zone this role manages
+          on the controller, e.g. home.example.net; records outside it are never touched.

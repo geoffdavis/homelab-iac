@@ -1,0 +1,68 @@
+---
+argument_specs:
+  main:
+    short_description: Push NetBox DHCP reservations (status dhcp, tagged) to UniFi fixed-IP client settings.
+    options:
+      unifi_network_ip_reservation_enabled:
+        type: bool
+        default: false
+        description: Enabled. See defaults/main.yml.
+      unifi_network_ip_reservation_validate_certs:
+        type: bool
+        default: false
+        description: Validate certs. See defaults/main.yml.
+      unifi_network_ip_reservation_site:
+        type: str
+        default: default
+        description: Site. See defaults/main.yml.
+      unifi_network_ip_reservation_creds_username_field:
+        type: str
+        default: username
+        description: Creds username field. See defaults/main.yml.
+      unifi_network_ip_reservation_creds_password_field:
+        type: str
+        default: password
+        description: Creds password field. See defaults/main.yml.
+      unifi_network_ip_reservation_netbox_validate_certs:
+        type: bool
+        default: true
+        description: Netbox validate certs. See defaults/main.yml.
+      unifi_network_ip_reservation_netbox_creds_token_field:
+        type: str
+        default: token
+        description: Netbox creds token field. See defaults/main.yml.
+      unifi_network_ip_reservation_netbox_tag:
+        type: str
+        default: unifi-managed
+        description: Netbox tag. See defaults/main.yml.
+      unifi_network_ip_reservation_netbox_page_limit:
+        type: int
+        default: 200
+        description: Netbox page limit. See defaults/main.yml.
+      unifi_network_ip_reservation_netbox_max_pages:
+        type: int
+        default: 20
+        description: Netbox max pages. See defaults/main.yml.
+      unifi_network_ip_reservation_controller_url:
+        type: str
+        description: Required when unifi_network_ip_reservation_enabled is true. UniFi Network controller
+          base URL, e.g. https://192.0.2.1.
+      unifi_network_ip_reservation_creds_op_item:
+        type: str
+        description: Required when unifi_network_ip_reservation_enabled is true. 1Password item holding
+          the controller login (username/password fields).
+      unifi_network_ip_reservation_creds_op_vault:
+        type: str
+        description: Required when unifi_network_ip_reservation_enabled is true. 1Password vault containing
+          that item.
+      unifi_network_ip_reservation_netbox_url:
+        type: str
+        description: Required when unifi_network_ip_reservation_enabled is true. NetBox base URL.
+      unifi_network_ip_reservation_netbox_creds_op_item:
+        type: str
+        description: Required when unifi_network_ip_reservation_enabled is true. 1Password item holding
+          a read-only NetBox API token.
+      unifi_network_ip_reservation_netbox_creds_op_vault:
+        type: str
+        description: Required when unifi_network_ip_reservation_enabled is true. 1Password vault containing
+          that item.

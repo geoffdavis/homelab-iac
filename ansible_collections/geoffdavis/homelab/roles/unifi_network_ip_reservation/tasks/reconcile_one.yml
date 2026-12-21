@@ -1,0 +1,149 @@
+---
+# reconcile_one.yml — reconcile a single resolved reservation
+# (unifi_network_ip_reservation__reservation: {netbox_id, ip, mac, hostname, network_id})
+# against the UDM's known-client list (`/rest/user`). Called in a loop
+# from main.yml.
+#
+# Endpoint + payload shape — CONFIRMED LIVE this session (2026-08-24)
+# against the real UDM at 192.0.2.1, not guessed: GET
+# /proxy/network/api/s/default/rest/user returned 50 existing clients
+# with `use_fixedip: true`, each carrying `mac`, `fixed_ip`,
+# `network_id`, and the object's `_id` — the same legacy v1
+# `{data: [...], meta: {rc: "ok"}}` envelope `unifi_network_port_forward`
+# already uses against `/rest/portforward`. That's what this task
+# implements. See the role README's "UDM endpoint" section for the
+# verification transcript.
+#
+# We only own three fields on the client object: use_fixedip, fixed_ip,
+# network_id — never the device's discovered `name`/other fields, same
+# "project down to owned keys" pattern unifi_network_dns_record and
+# unifi_network_port_forward use.
+#
+# Actions:
+#   found (by mac), drift → PUT (update) — PROVEN: the PUT path updates
+#     the same kind of object this role reads, matching the other
+#     unifi_network_* roles' full-object-PUT convention.
+#   found (by mac), match → no-op
+#   not found        → POST (pre-provision a not-yet-connected client) —
+#     UNVERIFIED: every one of the 50 live use_fixedip clients found
+#     during verification was a previously-seen device (`first_seen` is
+#     always populated); none demonstrate whether POSTing a bare
+#     {mac, use_fixedip, fixed_ip, network_id} for a MAC the controller
+#     has never observed actually pre-provisions a reservation, or is
+#     rejected/ignored. Do not trust this path for a device that has
+#     never connected without confirming it live first — see README.
+#
+# No DELETE / un-reserve path — an address leaving NetBox's status=dhcp
+# set does not un-reserve it here. Deliberate scope cut (spec Non-goals:
+# "never merged... drift to be detected and overwritten, not merged" is
+# about DNS; this role has no marker distinguishing role-owned
+# reservations from hand-set ones, so guessing which `use_fixedip`
+# clients are "ours" to delete is out of scope for this first cut).
+
+- name: "Find existing client by MAC — {{ unifi_network_ip_reservation__reservation.mac }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__match: >-
+      {{ unifi_network_ip_reservation__existing.json.data
+         | selectattr('mac', 'equalto', unifi_network_ip_reservation__reservation.mac)
+         | list }}
+
+- name: "Build desired payload — {{ unifi_network_ip_reservation__reservation.mac }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__desired:
+      mac: "{{ unifi_network_ip_reservation__reservation.mac }}"
+      use_fixedip: true
+      fixed_ip: "{{ unifi_network_ip_reservation__reservation.ip }}"
+      network_id: "{{ unifi_network_ip_reservation__reservation.network_id }}"
+
+- name: "Compute drift — {{ unifi_network_ip_reservation__reservation.mac }}"
+  ansible.builtin.set_fact:
+    unifi_network_ip_reservation__needs_update: >-
+      {{
+        unifi_network_ip_reservation__match | length > 0 and
+        (unifi_network_ip_reservation__match[0] | dict2items
+         | selectattr('key', 'in', unifi_network_ip_reservation__desired.keys() | list)
+         | items2dict) != unifi_network_ip_reservation__desired
+      }}
+
+- name: "Debug — current vs desired — {{ unifi_network_ip_reservation__reservation.mac }}"
+  ansible.builtin.debug:
+    msg:
+      - "reservation: {{ unifi_network_ip_reservation__reservation.ip }} ({{ unifi_network_ip_reservation__reservation.mac }}, netbox_id={{ unifi_network_ip_reservation__reservation.netbox_id }})"
+      - "exists as known client: {{ unifi_network_ip_reservation__match | length > 0 }}"
+      - "needs_update: {{ unifi_network_ip_reservation__needs_update | default('N/A') }}"
+      - "current: {{ unifi_network_ip_reservation__match[0] | default({}) | dict2items | selectattr('key', 'in', unifi_network_ip_reservation__desired.keys() | list) | items2dict }}"
+      - "desired: {{ unifi_network_ip_reservation__desired }}"
+
+# --- not found → POST (see UNVERIFIED note above) ---
+# ansible.builtin.uri does not support check mode: under --check the
+# POST/PUT below are skipped and reported as "ok", so a dry run with real
+# drift used to end in changed=0 (found 2026-11-18: 50 reservations would
+# have been PUT). Report the pending write here instead.
+- name: "Would write (check mode) — {{ unifi_network_ip_reservation__reservation.mac }}"
+  ansible.builtin.debug:
+    msg: "{{ 'POST' if (unifi_network_ip_reservation__match | length == 0) else 'PUT' }} {{ unifi_network_ip_reservation__reservation.ip }} ({{ unifi_network_ip_reservation__reservation.mac }})"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - (unifi_network_ip_reservation__match | length == 0) or (unifi_network_ip_reservation__needs_update | bool)
+
+- name: "POST (create known client + reservation) — {{ unifi_network_ip_reservation__reservation.mac }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_ip_reservation_controller_url }}/proxy/network/api/s/{{ unifi_network_ip_reservation_site }}/rest/user"
+    method: POST
+    headers:
+      Cookie: "{{ unifi_network_ip_reservation__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_ip_reservation__csrf }}"
+    body_format: json
+    body: "{{ unifi_network_ip_reservation__desired }}"
+    validate_certs: "{{ unifi_network_ip_reservation_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_ip_reservation__create_result
+  delegate_to: localhost
+  become: false
+  no_log: true
+  changed_when: true
+  when:
+    - unifi_network_ip_reservation__match | length == 0
+
+- name: "Assert POST succeeded — {{ unifi_network_ip_reservation__reservation.mac }}"
+  ansible.builtin.assert:
+    that:
+      - unifi_network_ip_reservation__create_result.json.meta.rc == 'ok'
+    fail_msg: "Reservation POST for '{{ unifi_network_ip_reservation__reservation.mac }}' returned unexpected rc: {{ unifi_network_ip_reservation__create_result.json }}"
+  when:
+    - unifi_network_ip_reservation__match | length == 0
+    - not ansible_check_mode
+
+# --- found, drift → PUT (PROVEN path — see header) ---
+- name: "PUT (update reservation) — {{ unifi_network_ip_reservation__reservation.mac }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_ip_reservation_controller_url }}/proxy/network/api/s/{{ unifi_network_ip_reservation_site }}/rest/user/{{ unifi_network_ip_reservation__match[0]['_id'] }}"
+    method: PUT
+    headers:
+      Cookie: "{{ unifi_network_ip_reservation__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_ip_reservation__csrf }}"
+    body_format: json
+    body: "{{ unifi_network_ip_reservation__desired }}"
+    validate_certs: "{{ unifi_network_ip_reservation_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_ip_reservation__update_result
+  delegate_to: localhost
+  become: false
+  no_log: true
+  changed_when: true
+  when:
+    - unifi_network_ip_reservation__match | length > 0
+    - unifi_network_ip_reservation__needs_update | bool
+
+- name: "Assert PUT succeeded — {{ unifi_network_ip_reservation__reservation.mac }}"
+  ansible.builtin.assert:
+    that:
+      - unifi_network_ip_reservation__update_result.json.meta.rc == 'ok'
+    fail_msg: "Reservation PUT for '{{ unifi_network_ip_reservation__reservation.mac }}' returned unexpected rc: {{ unifi_network_ip_reservation__update_result.json }}"
+  when:
+    - unifi_network_ip_reservation__match | length > 0
+    - unifi_network_ip_reservation__needs_update | bool
+    - not ansible_check_mode

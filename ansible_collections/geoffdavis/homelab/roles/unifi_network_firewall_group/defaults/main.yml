@@ -1,0 +1,53 @@
+---
+# unifi_network_firewall_group: idempotent management of firewall groups
+# (address groups and port groups) on a UDM Pro / UniFi Network
+# controller via the v1 REST API. Runs entirely controller-side
+# (delegate_to: localhost).
+#
+# Mirrors the unifi_network_port_forward role's structure: same UDM auth
+# flow (cookie + CSRF), same GET→diff→mutate pattern, same 1Password
+# credential lookup convention.
+#
+# Firewall policies (zone-based, v2 API) reference these groups by _id,
+# not by name, so the role never deletes a group unless asked
+# (state: absent) and never renames one: renaming here would create a
+# second group and leave the policy pointing at the old one.
+
+# Opt-in per host. Default false so hosts with no firewall-group
+# requirements inherit a no-op.
+unifi_network_firewall_group_enabled: false
+
+# Controller base URL. Shares the default with the other unifi_network_* roles.
+# unifi_network_firewall_group_controller_url: required when unifi_network_firewall_group_enabled is true; set in inventory.
+
+# Cert validation. UDM Pro ships with a self-signed cert by default.
+unifi_network_firewall_group_validate_certs: false
+
+# UniFi site identifier.
+unifi_network_firewall_group_site: "default"
+
+# 1Password lookup for the controller's admin credentials. Shares the
+# same item as the other unifi_network_* roles — a single "Limited
+# Admin" UniFi account covers them all.
+# unifi_network_firewall_group_creds_op_item: required when unifi_network_firewall_group_enabled is true; set in inventory.
+# unifi_network_firewall_group_creds_op_vault: required when unifi_network_firewall_group_enabled is true; set in inventory.
+unifi_network_firewall_group_creds_username_field: "username"
+unifi_network_firewall_group_creds_password_field: "password"
+
+# List of firewall groups to reconcile. Each entry:
+#
+#   name:       string — display label; idempotency key
+#   group_type: string — "address-group" | "ipv6-address-group" | "port-group"
+#   members:    list   — IPs/CIDRs (address groups) or ports/ranges
+#                        ("8000-8010") as strings (port groups)
+#   state:      string — "present" (default) or "absent"
+#
+# Members compare as a set: the UDM may reorder them, and order carries
+# no meaning, so a reordered list is not drift.
+#
+# Example:
+#   unifi_network_firewall_group_groups:
+#     - name: Shelly Devices
+#       group_type: address-group
+#       members: [203.0.113.40/29, 203.0.113.56/29]
+unifi_network_firewall_group_groups: []

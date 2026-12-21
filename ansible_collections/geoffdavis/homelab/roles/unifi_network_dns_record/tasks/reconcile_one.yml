@@ -1,0 +1,163 @@
+---
+# reconcile_one.yml — reconcile a single static DNS record against the
+# UDM controller. Called in a loop from main.yml; loop_var is
+# `unifi_network_dns_record__record` (the desired record dict).
+#
+# Reads `unifi_network_dns_record__existing.json` (the full list fetched in main.yml —
+# v2 API, so a BARE array rather than the v1 `.json.data` envelope)
+# and `unifi_network_dns_record__cookie` / `unifi_network_dns_record__csrf` (session state).
+#
+# Actions:
+#   state=present, not found  → POST (create)
+#   state=present, found + drift → PUT (update)
+#   state=present, found + match → no-op
+#   state=absent,  found       → DELETE
+#   state=absent,  not found   → no-op
+
+# Identity is key + record_type: the same FQDN may legitimately carry
+# records of several types (e.g. A + TXT), so matching on key alone
+# would clobber siblings.
+- name: "Find existing record by key + type — {{ unifi_network_dns_record__record.key }}"
+  ansible.builtin.set_fact:
+    unifi_network_dns_record__match: >-
+      {{ unifi_network_dns_record__existing.json
+         | selectattr('key', 'equalto', unifi_network_dns_record__record.key)
+         | selectattr('record_type', 'equalto', unifi_network_dns_record__record.record_type)
+         | list }}
+
+# Build the desired payload from the record dict, applying defaults for
+# optional fields.
+- name: "Build desired payload — {{ unifi_network_dns_record__record.key }}"
+  ansible.builtin.set_fact:
+    unifi_network_dns_record__desired:
+      record_type: "{{ unifi_network_dns_record__record.record_type }}"
+      key: "{{ unifi_network_dns_record__record.key }}"
+      value: "{{ unifi_network_dns_record__record.value }}"
+      enabled: "{{ unifi_network_dns_record__record.enabled | default(true) | bool }}"
+
+# Compare the fields we own against the live record. We only diff the
+# fields in unifi_network_dns_record__desired — the controller may store additional
+# server-side fields (_id, site_id, ttl) that we neither set nor care
+# about: project the live record down to our keys and compare dicts.
+# (Not `.items() | difference(dict2items)` — tuples never equal
+# {key,value} dicts, which reads as permanent drift and a PUT every
+# run; live finding 2026-07-08.)
+# Always set (no `when:`): set_fact persists across loop iterations, so
+# skipping this on state=absent would leak the PREVIOUS item's verdict
+# into this item's debug output.
+- name: "Compute drift — {{ unifi_network_dns_record__record.key }}"
+  ansible.builtin.set_fact:
+    unifi_network_dns_record__needs_update: >-
+      {{
+        (unifi_network_dns_record__record.state | default('present')) == 'present' and
+        unifi_network_dns_record__match | length > 0 and
+        (unifi_network_dns_record__match[0] | dict2items
+         | selectattr('key', 'in', unifi_network_dns_record__desired.keys() | list)
+         | items2dict) != unifi_network_dns_record__desired
+      }}
+
+- name: "Debug — current vs desired — {{ unifi_network_dns_record__record.key }}"
+  ansible.builtin.debug:
+    msg:
+      - "record: {{ unifi_network_dns_record__record.record_type }} {{ unifi_network_dns_record__record.key }}"
+      - "state: {{ unifi_network_dns_record__record.state | default('present') }}"
+      - "exists: {{ unifi_network_dns_record__match | length > 0 }}"
+      - "needs_update: {{ unifi_network_dns_record__needs_update | default('N/A') }}"
+      - "current: {{ unifi_network_dns_record__match[0] | default({}) | dict2items | selectattr('key', 'in', unifi_network_dns_record__desired.keys() | list) | items2dict }}"
+      - "desired: {{ unifi_network_dns_record__desired }}"
+
+# --- state=present, not found → POST ---
+# v2 API: success is HTTP 200 with the created record (incl. _id)
+# echoed back — there is no v1-style {meta: {rc: ok}} envelope.
+- name: "POST (create) — {{ unifi_network_dns_record__record.key }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_dns_record_controller_url }}/proxy/network/v2/api/site/{{ unifi_network_dns_record_site }}/static-dns"
+    method: POST
+    headers:
+      Cookie: "{{ unifi_network_dns_record__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_dns_record__csrf }}"
+    body_format: json
+    body: "{{ unifi_network_dns_record__desired }}"
+    validate_certs: "{{ unifi_network_dns_record_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_dns_record__create_result
+  delegate_to: localhost
+  become: false
+  no_log: true
+  # uri never flags changed on its own; this task only runs when the
+  # record is missing, so reaching it IS the change.
+  changed_when: true
+  when:
+    - (unifi_network_dns_record__record.state | default('present')) == 'present'
+    - unifi_network_dns_record__match | length == 0
+
+- name: "Assert POST succeeded — {{ unifi_network_dns_record__record.key }}"
+  ansible.builtin.assert:
+    that:
+      - unifi_network_dns_record__create_result.json._id is defined
+    fail_msg: "Static-DNS POST for '{{ unifi_network_dns_record__record.key }}' returned no _id: {{ unifi_network_dns_record__create_result.json | default(unifi_network_dns_record__create_result.content | default('(no body)')) }}"
+  when:
+    - (unifi_network_dns_record__record.state | default('present')) == 'present'
+    - unifi_network_dns_record__match | length == 0
+    - not ansible_check_mode
+
+# --- state=present, found + drift → PUT ---
+# The v2 PUT expects the full object; include the record's _id in the
+# body alongside the desired fields.
+- name: "PUT (update) — {{ unifi_network_dns_record__record.key }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_dns_record_controller_url }}/proxy/network/v2/api/site/{{ unifi_network_dns_record_site }}/static-dns/{{ unifi_network_dns_record__match[0]['_id'] }}"
+    method: PUT
+    headers:
+      Cookie: "{{ unifi_network_dns_record__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_dns_record__csrf }}"
+    body_format: json
+    body: "{{ unifi_network_dns_record__desired | combine({'_id': unifi_network_dns_record__match[0]['_id']}) }}"
+    validate_certs: "{{ unifi_network_dns_record_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_dns_record__update_result
+  delegate_to: localhost
+  become: false
+  no_log: true
+  # Gated on computed drift, so reaching this task IS the change.
+  changed_when: true
+  when:
+    - (unifi_network_dns_record__record.state | default('present')) == 'present'
+    - unifi_network_dns_record__match | length > 0
+    - unifi_network_dns_record__needs_update | bool
+
+- name: "Assert PUT succeeded — {{ unifi_network_dns_record__record.key }}"
+  ansible.builtin.assert:
+    that:
+      - unifi_network_dns_record__update_result.json._id is defined
+    fail_msg: "Static-DNS PUT for '{{ unifi_network_dns_record__record.key }}' returned no _id: {{ unifi_network_dns_record__update_result.json | default(unifi_network_dns_record__update_result.content | default('(no body)')) }}"
+  when:
+    - (unifi_network_dns_record__record.state | default('present')) == 'present'
+    - unifi_network_dns_record__match | length > 0
+    - unifi_network_dns_record__needs_update | bool
+    - not ansible_check_mode
+
+# --- state=absent, found → DELETE ---
+# v2 DELETE returns HTTP 200 with an empty (or minimal) body — no rc
+# envelope to assert on; the status_code check is the success gate.
+- name: "DELETE — {{ unifi_network_dns_record__record.key }}"
+  ansible.builtin.uri:
+    url: "{{ unifi_network_dns_record_controller_url }}/proxy/network/v2/api/site/{{ unifi_network_dns_record_site }}/static-dns/{{ unifi_network_dns_record__match[0]['_id'] }}"
+    method: DELETE
+    headers:
+      Cookie: "{{ unifi_network_dns_record__cookie }}"
+      X-CSRF-Token: "{{ unifi_network_dns_record__csrf }}"
+    validate_certs: "{{ unifi_network_dns_record_validate_certs }}"
+    status_code: 200
+    return_content: true
+  register: unifi_network_dns_record__delete_result
+  delegate_to: localhost
+  become: false
+  no_log: true
+  # Only runs when a record exists to remove; reaching it IS the change.
+  changed_when: true
+  when:
+    - (unifi_network_dns_record__record.state | default('present')) == 'absent'
+    - unifi_network_dns_record__match | length > 0
