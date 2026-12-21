@@ -7,6 +7,10 @@
   role's read of the inventory-wide `site` variable, and
   `freeipa_autopatch_reboot_site_offset_hours` now defaults to `{}`: set both
   in inventory.
+- Remove the `netbox_reservations` filter plugin (`udm_reservation_backfill_plan`,
+  `udm_dhcp_range_plan`) and its tests. Its only user was a one-time
+  UDM -> NetBox reservation backfill that is being retired rather than
+  moved here.
 - Add the five `unifi_network_*` roles (`dhcp_pxe`, `dns_record`,
   `firewall_group`, `ip_reservation`, `port_forward`), each with
   `meta/argument_specs.yml`. No longer defaulted to the author's values, and

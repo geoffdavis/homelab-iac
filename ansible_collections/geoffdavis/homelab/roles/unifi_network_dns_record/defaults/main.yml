@@ -77,9 +77,8 @@ unifi_network_dns_record_netbox_validate_certs: true
 
 # Read-only NetBox API token, 1Password-sourced. It can be the same
 # read-only token other automation (e.g. a NetBox dynamic inventory)
-# uses, but must be a DIFFERENT item than netbox_import_udm_state's /
-# netbox_import_udm_dns_records's write-scoped backfill tokens: this
-# ongoing sync must never hold write access to NetBox. A plain
+# uses, but never a write-scoped token: this ongoing sync must never
+# hold write access to NetBox. A plain
 # read-only token can read netbox_dns.* object types without being
 # re-scoped for the plugin; verify with a direct GET against
 # /api/plugins/netbox-dns/records/ before relying on it.
@@ -105,9 +104,8 @@ unifi_network_dns_record_netbox_max_pages: 20
 # Dual purpose (source: netbox): (1) the netbox-dns Zone NAME this sync
 # resolves to a zone id live via GET
 # /api/plugins/netbox-dns/zones/?name=<this> (tasks/main.yml, "Resolve
-# netbox-dns zone id") -- deliberately not a hardcoded id, unlike
-# netbox_import_udm_dns_records's defaults, for portability if this
-# role is ever pointed at a second host/zone; and (2) the suffix used to
+# netbox-dns zone id") -- deliberately not a hardcoded id, for
+# portability if this role is ever pointed at a second host/zone; and (2) the suffix used to
 # scope "current UDM state" (set B) to records this sync actually owns,
 # not every static-DNS record on the controller regardless of origin.
 # Both meanings describe the same real-world zone, so one var covers
