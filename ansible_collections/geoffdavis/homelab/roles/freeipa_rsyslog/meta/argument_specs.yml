@@ -1,0 +1,13 @@
+---
+argument_specs:
+  main:
+    short_description: Forward FreeIPA replica VM journals to a syslog catcher (RFC5424/TCP) and pin the timezone to UTC.
+    options:
+      freeipa_rsyslog_target:
+        type: str
+        required: true
+        description: Hostname (or address) of the syslog catcher.
+      freeipa_rsyslog_port:
+        type: int
+        default: 514
+        description: Catcher TCP port.

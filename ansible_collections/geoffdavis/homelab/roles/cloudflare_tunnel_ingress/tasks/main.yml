@@ -1,0 +1,236 @@
+---
+# cloudflare_tunnel_ingress: idempotent ingress-rule sync for an
+# existing Cloudflare Tunnel. Runs entirely controller-side
+# (delegate_to: localhost on every task) — there's nothing host-local
+# to do here; the tunnel's ingress lives in Cloudflare's edge.
+#
+# Idempotency: GET current ingress, diff against desired, PUT only on
+# drift. Steady-state runs report changed=0.
+#
+# Tunnel creation (and DNS, Access apps, service tokens) is deliberately
+# out of scope: this role keeps an existing tunnel's ingress in step with
+# inventory, so a change of upstream is a host_vars edit.
+
+- name: Skip hosts that have not opted in
+  ansible.builtin.meta: end_host
+  when: not (cloudflare_tunnel_ingress_enabled | bool)
+
+- name: Pre-flight — assert rules list is non-empty
+  ansible.builtin.assert:
+    that:
+      - cloudflare_tunnel_ingress_rules | length > 0
+    fail_msg: |
+      cloudflare_tunnel_ingress_rules is empty for {{ inventory_hostname }}.
+      The role won't PUT an ingress containing only the catchall — that would
+      leave the tunnel pointed at nothing-but-404 (probably not intended;
+      usually means a host_vars file is missing or the variable name is
+      typo'd).
+
+      If you genuinely want to retire this tunnel's routing, set
+      `cloudflare_tunnel_ingress_require_real_upstream: false` AND
+      explicitly define `cloudflare_tunnel_ingress_rules: []`.
+  when: cloudflare_tunnel_ingress_require_real_upstream | bool
+
+- name: Pre-flight — assert at least one real (non-404) upstream
+  ansible.builtin.assert:
+    that:
+      - cloudflare_tunnel_ingress_rules
+        | selectattr('service', 'defined')
+        | rejectattr('service', 'match', '^http_status:')
+        | list
+        | length > 0
+    fail_msg: |
+      cloudflare_tunnel_ingress_rules for {{ inventory_hostname }} contains
+      no real upstreams (every rule is http_status:*). The role refuses to
+      PUT this to avoid silently bricking the tunnel. Set
+      `cloudflare_tunnel_ingress_require_real_upstream: false` if this is
+      intentional (e.g. host is being decommissioned).
+  when: cloudflare_tunnel_ingress_require_real_upstream | bool
+
+# Fetch the API token once per run. With `run_once`, Ansible runs the
+# task on the first host and applies its facts to every active host in
+# the batch, so `cloudflare_tunnel_ingress__api_token` is defined everywhere after a single
+# lookup (checked on ansible-core 2.21, 2026-12-17). Looking it up per
+# host, as this role used to, raised a 1Password prompt for every host
+# in the play: five per run across the tunnel estate.
+- name: Fetch Cloudflare API token from 1Password
+  ansible.builtin.set_fact:
+    cloudflare_tunnel_ingress__api_token: >-
+      {{ lookup('community.general.onepassword',
+                cloudflare_tunnel_ingress_token_op_item,
+                vault=cloudflare_tunnel_ingress_token_op_vault,
+                field=cloudflare_tunnel_ingress_token_op_field) }}
+  run_once: true
+  no_log: true
+  delegate_to: localhost
+  become: false
+
+- name: Look up Cloudflare tunnel ID by name
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/accounts/{{ cloudflare_tunnel_ingress_account_id }}/cfd_tunnel?name={{ cloudflare_tunnel_ingress_tunnel_name }}&is_deleted=false"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ cloudflare_tunnel_ingress__api_token }}"
+    status_code: 200
+    return_content: true
+  register: cloudflare_tunnel_ingress__tunnel_list
+  delegate_to: localhost
+  become: false
+  # Read-only, so run it even under --check. Without this the task is
+  # skipped, the registered result is an empty dict, and the very next
+  # task fails with "object of type 'dict' has no attribute 'json'",
+  # which makes --check useless exactly when you most want a dry run.
+  check_mode: false
+  # Don't print the token-bearing request body / headers in verbose
+  # output. The response itself contains tunnel IDs (not secrets) but
+  # no_log on the request is the simpler defensive choice.
+  no_log: true
+
+- name: Filter to active (non-deleted) tunnels matching the name exactly
+  # The list endpoint can return tunnels whose name CONTAINS our query
+  # under some account configurations; pin to exact-name match. Also
+  # skip tunnels that have a deleted_at timestamp (soft-deleted).
+  ansible.builtin.set_fact:
+    cloudflare_tunnel_ingress__matching_tunnels: >-
+      {{ cloudflare_tunnel_ingress__tunnel_list.json.result
+         | selectattr('name', 'equalto', cloudflare_tunnel_ingress_tunnel_name)
+         | rejectattr('deleted_at', 'defined')
+         | list
+         + cloudflare_tunnel_ingress__tunnel_list.json.result
+         | selectattr('name', 'equalto', cloudflare_tunnel_ingress_tunnel_name)
+         | selectattr('deleted_at', 'none')
+         | list }}
+
+- name: Deduplicate matching tunnels (some return paths overlap)
+  ansible.builtin.set_fact:
+    cloudflare_tunnel_ingress__matching_tunnels: "{{ cloudflare_tunnel_ingress__matching_tunnels | unique }}"
+
+- name: Assert exactly one matching tunnel
+  ansible.builtin.assert:
+    that:
+      - cloudflare_tunnel_ingress__tunnel_list.json.success | default(false)
+      - cloudflare_tunnel_ingress__matching_tunnels | length == 1
+    fail_msg: |
+      Expected exactly one active Cloudflare tunnel named
+      '{{ cloudflare_tunnel_ingress_tunnel_name }}', found
+      {{ cloudflare_tunnel_ingress__matching_tunnels | length }}.
+
+      If zero: the tunnel does not exist yet. This role doesn't create
+      tunnels; create it first, for example:
+        POST /accounts/<acct>/cfd_tunnel {"name":"<host>","config_src":"cloudflare"}
+
+      If more than one: there is a duplicate with the same name (one
+      soft-deleted, one active?). Inspect via
+      GET /accounts/<acct>/cfd_tunnel?name=<host> and delete the unwanted
+      one — the tunnel list endpoint, not a dashboard page.
+
+- name: Note the tunnel ID
+  ansible.builtin.set_fact:
+    cloudflare_tunnel_ingress__tunnel_id: "{{ cloudflare_tunnel_ingress__matching_tunnels[0].id }}"
+
+- name: Get current ingress configuration
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/accounts/{{ cloudflare_tunnel_ingress_account_id }}/cfd_tunnel/{{ cloudflare_tunnel_ingress__tunnel_id }}/configurations"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ cloudflare_tunnel_ingress__api_token }}"
+    status_code: 200
+    return_content: true
+  register: cloudflare_tunnel_ingress__current_config
+  delegate_to: localhost
+  become: false
+  no_log: true
+  # Read-only; same reasoning as the tunnel lookup above. This one also
+  # supplies the current-vs-desired diff, which IS the point of --check.
+  check_mode: false
+
+- name: Compute the desired ingress (rules + catchall appended last)
+  ansible.builtin.set_fact:
+    cloudflare_tunnel_ingress__desired_ingress: "{{ cloudflare_tunnel_ingress_rules + [cloudflare_tunnel_ingress_catchall] }}"
+
+- name: Capture current ingress + warp-routing for the diff + preservation
+  ansible.builtin.set_fact:
+    cloudflare_tunnel_ingress__current_ingress: "{{ cloudflare_tunnel_ingress__current_config.json.result.config.ingress | default([]) }}"
+    cloudflare_tunnel_ingress__current_warp_routing: "{{ cloudflare_tunnel_ingress__current_config.json.result.config['warp-routing'] | default({'enabled': false}) }}"
+
+- name: Decide if a PUT is needed
+  # Compare ordered lists by value (Ansible's `==` on lists is
+  # element-wise + dict-value-aware). If Cloudflare's GET returns
+  # the dict keys in a different order than our desired, that's fine
+  # — Python dict equality is value-based.
+  ansible.builtin.set_fact:
+    cloudflare_tunnel_ingress__ingress_needs_update: "{{ cloudflare_tunnel_ingress__current_ingress != cloudflare_tunnel_ingress__desired_ingress }}"
+
+- name: Show ingress diff (especially useful in --check mode)
+  ansible.builtin.debug:
+    msg:
+      - "Tunnel: {{ cloudflare_tunnel_ingress_tunnel_name }} (id: {{ cloudflare_tunnel_ingress__tunnel_id }})"
+      - "Current ingress: {{ cloudflare_tunnel_ingress__current_ingress }}"
+      - "Desired ingress: {{ cloudflare_tunnel_ingress__desired_ingress }}"
+      - "warp-routing (preserved): {{ cloudflare_tunnel_ingress__current_warp_routing }}"
+      - "Update needed: {{ cloudflare_tunnel_ingress__ingress_needs_update }}"
+
+- name: PUT updated ingress configuration
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/accounts/{{ cloudflare_tunnel_ingress_account_id }}/cfd_tunnel/{{ cloudflare_tunnel_ingress__tunnel_id }}/configurations"
+    method: PUT
+    headers:
+      Authorization: "Bearer {{ cloudflare_tunnel_ingress__api_token }}"
+    body_format: json
+    body:
+      config:
+        ingress: "{{ cloudflare_tunnel_ingress__desired_ingress }}"
+        # Preserve whatever warp-routing was in the current config —
+        # the role doesn't manage it, so don't accidentally clear it.
+        warp-routing: "{{ cloudflare_tunnel_ingress__current_warp_routing }}"
+    status_code: 200
+    return_content: true
+  register: cloudflare_tunnel_ingress__put_result
+  when: cloudflare_tunnel_ingress__ingress_needs_update | bool
+  delegate_to: localhost
+  become: false
+  # The PUT response includes the new config; not secret, but no_log
+  # keeps the bearer token out of any verbose-mode dump of the request.
+  no_log: true
+  changed_when: cloudflare_tunnel_ingress__ingress_needs_update | bool
+
+- name: Verify by re-querying ingress
+  # Confirms Cloudflare actually accepted the PUT — defends against
+  # the case where the API returns 200 but persists nothing (unlikely
+  # but cheap to verify).
+  #
+  # Skipped in --check mode: `ansible.builtin.uri` is a no-op for
+  # non-GET requests under check_mode, so the PUT above doesn't
+  # actually apply. If we then GET + assert against `cloudflare_tunnel_ingress__desired_ingress`,
+  # the assert necessarily fails because the current ingress was the
+  # drift we set out to fix. Gating verify+assert on `not ansible_check_mode`
+  # keeps check mode as a clean dry-run diff preview (just the
+  # diff debug task above shows current-vs-desired) instead of a
+  # forced failure whenever drift exists.
+  ansible.builtin.uri:
+    url: "https://api.cloudflare.com/client/v4/accounts/{{ cloudflare_tunnel_ingress_account_id }}/cfd_tunnel/{{ cloudflare_tunnel_ingress__tunnel_id }}/configurations"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ cloudflare_tunnel_ingress__api_token }}"
+    status_code: 200
+    return_content: true
+  register: cloudflare_tunnel_ingress__verify
+  when:
+    - cloudflare_tunnel_ingress__ingress_needs_update | bool
+    - not ansible_check_mode
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Assert the new ingress took effect
+  ansible.builtin.assert:
+    that:
+      - (cloudflare_tunnel_ingress__verify.json.result.config.ingress | default([])) == cloudflare_tunnel_ingress__desired_ingress
+    fail_msg: |
+      PUT returned 200 but the subsequent GET shows different ingress.
+      This is exactly the failure the re-GET exists to catch; do not
+      trust the write echo. Inspect with
+      GET /accounts/<acct>/cfd_tunnel/<id>/configurations.
+  when:
+    - cloudflare_tunnel_ingress__ingress_needs_update | bool
+    - not ansible_check_mode

@@ -7,6 +7,13 @@
   role's read of the inventory-wide `site` variable, and
   `freeipa_autopatch_reboot_site_offset_hours` now defaults to `{}`: set both
   in inventory.
+- Add `freeipa_rsyslog` and `cloudflare_tunnel_ingress`. Both gain
+  `meta/argument_specs.yml`. Now required, no longer defaulted to the
+  author's values: `freeipa_rsyslog_target`,
+  `cloudflare_tunnel_ingress_account_id`,
+  `cloudflare_tunnel_ingress_token_op_item` and `_op_vault`.
+  `cloudflare_tunnel_ingress` internal variables renamed `_cf_*` ->
+  `cloudflare_tunnel_ingress__*`.
 - Deployed files no longer name the repositories the roles came from
   (`ugreen-nas-compose`, `home-iac`, `nix-personal`, `truenas_freeipa_vm`);
   they name the collection role instead. Comment-only changes to
