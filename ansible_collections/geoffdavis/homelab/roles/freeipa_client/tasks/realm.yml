@@ -3,7 +3,8 @@
 # config, so ipaapi_context: client works without targeting a server.
 # Nothing to do in check mode before the first join (no realm config yet).
 
-- name: Check whether the host is enrolled
+# After a real join, look again: the stat in main.yml predates it.
+- name: Check whether the host is enrolled now
   ansible.builtin.stat:
     path: /etc/ipa/default.conf
   register: freeipa_client__default_conf

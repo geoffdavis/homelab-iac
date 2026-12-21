@@ -23,6 +23,9 @@ access: the IPA host groups it belongs to and the HBAC rules for them.
    `files sss` the local account wins the name lookup, so the realm user
    can't log in as themselves.
 
+In check mode the join is only reported (enrolled or would join):
+`ipaclient` can't run in check mode on ansible-core 2.19+.
+
 Steps 2–4 run from the host itself (`ipaapi_context: client`), so they need
 an enrolled host: in check mode before the first join they are skipped.
 

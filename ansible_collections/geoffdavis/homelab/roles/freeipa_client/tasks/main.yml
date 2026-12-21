@@ -4,10 +4,30 @@
     freeipa_client__admin_password: "{{ freeipa_client_admin_password }}"
   no_log: true
 
+- name: Check whether the host is enrolled
+  ansible.builtin.stat:
+    path: /etc/ipa/default.conf
+  register: freeipa_client__default_conf
+
 # ipaclient's own test step reports an already enrolled host and skips the
 # join, so this is safe to run on every play. The password goes to its
 # modules, not onto a command line.
+#
+# Not in check mode: its test module doesn't support check mode, and
+# ansible-core 2.19+ templates the delegate_to of its later tasks (from that
+# skipped test's result) before their when, which fails the run. Check mode
+# reports the join instead.
+- name: Report the join check mode would do
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Enrolled; ipaclient would leave the host alone.'
+         if freeipa_client__default_conf.stat.exists
+         else 'Not enrolled; would join ' ~ freeipa_client_realm ~ ' as ' ~ freeipa_client_hostname ~ '.' }}
+  changed_when: not freeipa_client__default_conf.stat.exists
+  when: ansible_check_mode
+
 - name: Join the realm
+  when: not ansible_check_mode
   ansible.builtin.include_role:
     name: freeipa.ansible_freeipa.ipaclient
   vars:
