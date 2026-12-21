@@ -4,6 +4,14 @@
     freeipa_client__admin_password: "{{ freeipa_client_admin_password }}"
   no_log: true
 
+# ipaclient installs packages without refreshing the index; on a host whose
+# cache is older than the mirror's pool, that fetches versions that are gone.
+- name: Refresh the apt index
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts.os_family == 'Debian'
+
 - name: Check whether the host is enrolled
   ansible.builtin.stat:
     path: /etc/ipa/default.conf
