@@ -2,6 +2,10 @@
 
 This repository is **public**. Read this before adding anything.
 
+The contract with the private instance repository (what goes where, the
+role interface, pinning, the two-step change flow, moving a role in) is
+[docs/contract.md](docs/contract.md). Follow it; update it when it changes.
+
 ## Nothing instance-specific
 
 Never commit a value that identifies a particular network or account:

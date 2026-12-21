@@ -1,0 +1,2 @@
+roles/freeipa_autopatch/templates/freeipa-autoreboot.sh.j2 shebang
+roles/freeipa_autopatch/templates/freeipa-netbird-update.sh.j2 shebang
