@@ -1,8 +1,8 @@
 # {{ ansible_managed }}
 # Managed by the freeipa_autopatch Ansible role. Security-only unattended
-# patching for the FreeIPA replica VMs. The truenas_freeipa_vm cloud-init
-# template writes an identical baseline so NEW VMs self-patch from first
-# boot — keep the two in sync.
+# patching for the FreeIPA replica VMs. If the VM image's cloud-init writes
+# its own baseline so NEW VMs self-patch from first boot, keep the two in
+# sync.
 #
 # Reboots are intentionally NOT handled here (the `reboot` key defaults to
 # `never`): the staggered freeipa-autoreboot.timer owns reboot so the IPA

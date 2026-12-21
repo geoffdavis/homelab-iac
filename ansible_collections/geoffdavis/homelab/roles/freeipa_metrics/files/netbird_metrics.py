@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """netbird status -> node_exporter textfile metrics.
 
-Installed by the freeipa_metrics role (ugreen-nas-compose); run by
-netbird-metrics.timer. Mirrors the NAS-side exporter (nix-personal
-modules/nas/metrics.nix) metric-for-metric so the Grafana host/IPA
-detail dashboards read one uniform netbird signal across the fleet:
+Installed by the geoffdavis.homelab.freeipa_metrics role; run by
+netbird-metrics.timer. Metric-for-metric the same as the exporter on the
+fleet's NixOS hosts, so dashboards read one uniform netbird signal across
+the fleet:
 
   netbird_up                     daemon running and answered `status --json`
   netbird_management_connected   management server session up
