@@ -21,7 +21,17 @@
       loop: "{{ freeipa_client_hostgroups }}"
       loop_control:
         label: "{{ item.name }}"
+      register: freeipa_client__hostgroups_ensured
       no_log: true
+
+    # Check mode can't add to (or point a rule at) a group it only reported
+    # it would create; those tasks are skipped for such groups.
+    - name: Note the groups check mode would create
+      ansible.builtin.set_fact:
+        freeipa_client__would_create: >-
+          {{ freeipa_client__hostgroups_ensured.results | selectattr('changed')
+             | map(attribute='item.name') | list
+             if ansible_check_mode else [] }}
 
     # action: member adds without replacing, so other hosts stay members.
     - name: Add this host to its host groups
@@ -34,6 +44,7 @@
       loop: "{{ freeipa_client_hostgroups }}"
       loop_control:
         label: "{{ item.name }}"
+      when: item.name not in freeipa_client__would_create
       no_log: true
 
     # A rule can only name groups that exist. Ensuring one with no member
@@ -44,6 +55,7 @@
         ipaapi_context: client
         name: "{{ item }}"
       loop: "{{ freeipa_client_hbac_rules | map(attribute='groups') | flatten | unique }}"
+      register: freeipa_client__groups_ensured
       no_log: true
 
     - name: Ensure the host groups the HBAC rules name exist
@@ -52,7 +64,17 @@
         ipaapi_context: client
         name: "{{ item }}"
       loop: "{{ freeipa_client_hbac_rules | map(attribute='hostgroups') | flatten | unique }}"
+      register: freeipa_client__rule_hostgroups_ensured
       no_log: true
+
+    - name: Note the rule groups check mode would create
+      ansible.builtin.set_fact:
+        freeipa_client__would_create: >-
+          {{ (freeipa_client__would_create
+              + ((freeipa_client__groups_ensured.results
+                  + freeipa_client__rule_hostgroups_ensured.results)
+                 | selectattr('changed') | map(attribute='item') | list))
+             if ansible_check_mode else [] }}
 
     # Only matters if the realm's allow_all rule is disabled, but stating the
     # intended access is what keeps it working when it is.
@@ -68,4 +90,5 @@
       loop: "{{ freeipa_client_hbac_rules }}"
       loop_control:
         label: "{{ item.name }}"
+      when: (item.groups + item.hostgroups) | intersect(freeipa_client__would_create) | length == 0
       no_log: true
