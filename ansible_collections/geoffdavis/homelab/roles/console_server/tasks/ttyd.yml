@@ -43,11 +43,22 @@
   loop_control:
     label: "{{ item.name }}"
 
-# No module lists units by glob, so this read-only query stays a command.
-- name: List running ttyd instances  # noqa: command-instead-of-module
-  ansible.builtin.command: systemctl list-units --plain --no-legend --type=service 'ttyd@*'
+# No module lists units by glob, so these read-only queries stay commands.
+# --all includes loaded but stopped instances; the .wants symlinks catch an
+# instance that is enabled but not loaded. Either would otherwise escape the
+# cleanup below and start again at boot.
+- name: List ttyd instances systemd has loaded  # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl list-units --all --plain --no-legend --type=service 'ttyd@*'
   register: console_server_ttyd_units
   changed_when: false
+
+- name: List enabled ttyd instances
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    recurse: true
+    file_type: link
+    patterns: "ttyd@*.service"
+  register: console_server_ttyd_enabled
 
 # A console removed from host_vars would otherwise keep its ttyd running.
 - name: Stop ttyd for consoles no longer configured
@@ -56,7 +67,9 @@
     enabled: false
     state: stopped
   loop: >-
-    {{ console_server_ttyd_units.stdout_lines | map('split') | map('first')
+    {{ (console_server_ttyd_units.stdout_lines | map('split') | map('first') | list
+        + console_server_ttyd_enabled.files | map(attribute='path') | map('basename') | list)
+       | unique
        | reject('in', console_server_consoles | map(attribute='name')
                       | map('regex_replace', '^(.*)$', 'ttyd@\1.service') | list)
        | list }}

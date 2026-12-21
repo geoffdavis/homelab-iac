@@ -24,6 +24,29 @@
     mode: "0640"
   no_log: true
 
+# The break-glass server accepts every account in this file, so a renamed
+# break-glass user must not leave the old account behind.
+- name: Read the break-glass password file
+  ansible.builtin.slurp:
+    src: /etc/nginx/console-server.htpasswd
+  register: console_server_htpasswd
+  failed_when: false
+  check_mode: false
+
+- name: Remove break-glass accounts other than the configured one
+  community.general.htpasswd:
+    path: /etc/nginx/console-server.htpasswd
+    name: "{{ item }}"
+    state: absent
+    owner: root
+    group: www-data
+    mode: "0640"
+  loop: >-
+    {{ ((console_server_htpasswd.content | default('') | b64decode).splitlines()
+        | select('search', ':') | map('split', ':') | map('first') | list)
+       | reject('equalto', console_server_breakglass_user) | list }}
+  no_log: true
+
 - name: Create the web root
   ansible.builtin.file:
     path: /var/www/console-server

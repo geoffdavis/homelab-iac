@@ -23,15 +23,26 @@
 
 # Only matters if the realm's allow_all HBAC rule is disabled, but stating
 # the intended access explicitly is what keeps it working when it is.
+# The rule is shared by every console server using this group, so it is
+# ensured without a host list (which would replace the hosts already in
+# it) and each server then adds itself with action: member.
 - name: Ensure the HBAC rule letting the group onto the console servers
   freeipa.ansible_freeipa.ipahbacrule:
     ipaadmin_password: "{{ console_server_ipa_admin_password }}"
     ipaapi_context: client
     name: allow_{{ console_server_ipa_group | replace('-', '_') }}_on_console_servers
     description: "{{ console_server_ipa_group }} may log in to the serial console servers"
-    host: ["{{ console_server_fqdn }}"]
     group: ["{{ console_server_ipa_group }}"]
     hbacsvc: [sshd, login]
+  no_log: true
+
+- name: Add this console server to the HBAC rule
+  freeipa.ansible_freeipa.ipahbacrule:
+    ipaadmin_password: "{{ console_server_ipa_admin_password }}"
+    ipaapi_context: client
+    name: allow_{{ console_server_ipa_group | replace('-', '_') }}_on_console_servers
+    host: ["{{ console_server_fqdn }}"]
+    action: member
   no_log: true
 
 # The HTTP service principal the TLS certificate is issued to (tls.yml).
