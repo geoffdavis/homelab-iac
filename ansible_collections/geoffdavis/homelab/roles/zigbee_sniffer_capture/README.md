@@ -13,7 +13,8 @@ An always-on Zigbee capture on a Raspberry Pi with a ConBee II:
 Required: `zigbee_sniffer_capture_device` (the ConBee's by-id path) and
 `zigbee_sniffer_capture_channel` (must follow the Zigbee network's channel).
 ZShark runs as `zigbee_sniffer_capture_zshark_user` (default `zshark`), a
-system account in `dialout` that the role creates unless
+system account in `dialout` that the role creates if it doesn't exist
+(an existing account is left as it is), unless
 `zigbee_sniffer_capture_zshark_user_create` is false.
 
 Restarting either service (a unit change) leaves a few seconds' gap; the
