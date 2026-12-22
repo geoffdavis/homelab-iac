@@ -2,4 +2,5 @@ roles/freeipa_autopatch/templates/freeipa-autoreboot.sh.j2 shebang
 roles/freeipa_autopatch/templates/freeipa-netbird-update.sh.j2 shebang
 roles/freeipa_metrics/files/ipa_healthcheck_metrics.py shebang
 roles/freeipa_metrics/files/netbird_metrics.py shebang
+roles/nixos_freeipa_vm/files/build_seed_iso.py shebang
 roles/zigbee_sniffer_display/files/pitft-status shebang
