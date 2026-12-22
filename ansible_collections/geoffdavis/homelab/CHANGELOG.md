@@ -87,3 +87,5 @@
   and `_cloud_init_*`). Comments and the README no longer name the author's
   hosts, realm or repositories; the seed-ISO helper's docstring example uses
   example names. No change to what the role renders for a given input.
+  Read-only queries now carry `check_mode: false`, so `--check` works (it
+  failed at the image-cache mountpoint check before).

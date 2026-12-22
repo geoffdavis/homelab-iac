@@ -110,6 +110,14 @@ Run one host at a time (`--limit`). After the role completes, run the
 FreeIPA replica install against the resulting VM, then close the
 replication topology.
 
+## Check mode
+
+`--check` reads for real (virsh/zfs queries, DNS, `cloud-init status`) and
+skips every change, so on a host whose VM already exists it reports what a
+run would do. On a host where the image-cache dataset does not exist yet,
+check mode stops at the mountpoint check (the dataset is only created in a
+real run).
+
 ## Controller-side dependency: pycdlib
 
 The NoCloud seed ISO is built on the ansible controller with

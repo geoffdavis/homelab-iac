@@ -13,6 +13,7 @@
     nixos_freeipa_vm__netbird_fqdn: "{{ nixos_freeipa_vm_netbird_peer_name }}.netbird.cloud"
 
 - name: Wait for netbird FQDN to resolve (OS resolver — hits netbird DNS hook)
+  check_mode: false  # read-only; runs under --check too
   ansible.builtin.command:
     argv: [python3, -c, "import socket; print(socket.gethostbyname('{{ nixos_freeipa_vm__netbird_fqdn }}'))"]
   delegate_to: localhost
@@ -86,6 +87,7 @@
     # makes a non-root `cloud-init status` fail spuriously (PermissionError
     # on /run/cloud-init/cloud.cfg).
     - name: Wait for cloud-init to finish on the VM
+      check_mode: false  # read-only; runs under --check too
       ansible.builtin.command:
         argv: [cloud-init, status, --wait]
       delegate_to: "{{ nixos_freeipa_vm__overlay_ip }}"
@@ -136,6 +138,7 @@
 # domblklist shows the CURRENT media, so this also heals the edge where
 # a previous run died after start but before eject.
 - name: Query domain block devices (is the seed ISO still inserted?)
+  check_mode: false  # read-only; runs under --check too
   ansible.builtin.command:
     argv: [virsh, domblklist, "{{ nixos_freeipa_vm_name }}"]
   register: nixos_freeipa_vm__domblklist

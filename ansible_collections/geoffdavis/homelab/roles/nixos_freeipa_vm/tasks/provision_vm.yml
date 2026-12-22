@@ -30,6 +30,7 @@
 # Jinja `none` would arrive as the STRING "None" and silently break
 # `is none` conditions.
 - name: Query existing domain state (idempotency probe)
+  check_mode: false  # read-only; runs under --check too
   ansible.builtin.command:
     argv: [virsh, domstate, "{{ nixos_freeipa_vm_name }}"]
   register: nixos_freeipa_vm__domstate
@@ -134,6 +135,7 @@
         # with "parent does not exist" otherwise (no -p: implicit
         # multi-level creation could mask a pool-name typo).
         - name: Query vms/ parent dataset on the pool
+          check_mode: false  # read-only; runs under --check too
           ansible.builtin.command:
             argv: [zfs, list, -H, -o, name, "{{ nixos_freeipa_vm_pool }}/vms"]
           register: nixos_freeipa_vm__vms_parent
@@ -149,6 +151,7 @@
         # Skip-if-exists: a re-run after a failed partial provision (zvol
         # created, define never reached) must not trip on EEXIST.
         - name: Query root zvol
+          check_mode: false  # read-only; runs under --check too
           ansible.builtin.command:
             argv:
               - zfs
