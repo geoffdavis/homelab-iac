@@ -13,7 +13,8 @@ nothing on the console's filesystem is touched and nothing reboots.
   roles:
     - role: geoffdavis.homelab.jetkvm_macros
       vars:
-        jetkvm_macros_api_token: "{{ lookup('community.general.onepassword', inventory_hostname ~ '-api', field='credential', vault='Infrastructure') }}"
+        # Resolved in your inventory from your secret store, per console.
+        jetkvm_macros_api_token: "{{ jetkvm_api_token }}"
 ```
 
 `--check` is a real dry run: the read runs for real and reports "CHANGE

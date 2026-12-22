@@ -55,10 +55,11 @@ an enrolled host: in check mode before the first join they are skipped.
 ```yaml
 - hosts: console_servers
   pre_tasks:
-    # One lookup per play; the role keeps the value for all its tasks.
+    # Resolve the secret once per play (from your secret store, via an
+    # inventory variable); the role keeps the value for all its tasks.
     - name: Read the IPA admin password
       ansible.builtin.set_fact:
-        ipa_admin_password: "{{ lookup('community.general.onepassword', 'IPA admin', field='password', vault='Infrastructure') }}"
+        ipa_admin_password: "{{ secret_ipa_admin_password }}"
       no_log: true
   roles:
     - role: geoffdavis.homelab.freeipa_client
