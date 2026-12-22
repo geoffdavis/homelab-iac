@@ -79,7 +79,13 @@ stop() {
     kill -9 "$_p" 2>/dev/null
   fi
   for _d in /proc/[0-9]*; do
+    [ "${_d#/proc/}" = "$$" ] && continue
     _c=$(tr '\0' ' ' <"$_d/cmdline" 2>/dev/null)
+    # Skip inline-script shells: whoever called `stop` with `sh -c TEXT`
+    # (Ansible's disarm task does) has the catcher path in its own argv, and
+    # killing it would end the disarm before the init script is removed. The
+    # catcher itself is exec-ed as `sh PATH`, never `sh -c`.
+    case "$_c" in *" -c "*) continue ;; esac
     case "$_c" in
       *"$CATCHER"*) kill -9 "${_d#/proc/}" 2>/dev/null ;;
     esac

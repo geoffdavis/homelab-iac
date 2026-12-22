@@ -285,14 +285,33 @@
         # capture path itself is functional. That distinction is the whole
         # point of this role: the failure being fixed here is a catcher that
         # looked armed and could not fire.
+        # After a (re)start, wait for the new self-test line. Without one,
+        # the catcher's last self-test is the one that counts: read it from
+        # the whole log, not a tail, because heartbeats push it out of any
+        # fixed window and a healthy catcher would otherwise fail every run.
         - name: Wait for the catcher to report its startup self-test
+          when: jetkvm_freeze_catcher__restart is not skipped
           ansible.builtin.raw: |
             tail -n 25 {{ jetkvm_freeze_catcher_dir }}/catcher.log 2>/dev/null || echo nolog
-          register: jetkvm_freeze_catcher__log
+          register: jetkvm_freeze_catcher__log_new
           changed_when: false
           retries: 6
           delay: 5
-          until: jetkvm_freeze_catcher__log.stdout is search('SELFTEST (OK|SKIPPED|FAILED)')
+          until: jetkvm_freeze_catcher__log_new.stdout is search('SELFTEST (OK|SKIPPED|FAILED)')
+
+        - name: Read the running catcher's last self-test
+          when: jetkvm_freeze_catcher__restart is skipped
+          ansible.builtin.raw: |
+            grep 'SELFTEST' {{ jetkvm_freeze_catcher_dir }}/catcher.log 2>/dev/null | tail -n 1
+          register: jetkvm_freeze_catcher__log_kept
+          changed_when: false
+
+        - name: Keep whichever self-test result applies
+          ansible.builtin.set_fact:
+            jetkvm_freeze_catcher__log: >-
+              {{ jetkvm_freeze_catcher__log_new
+                 if jetkvm_freeze_catcher__restart is not skipped
+                 else jetkvm_freeze_catcher__log_kept }}
 
         - name: Confirm the catcher is running
           ansible.builtin.raw: |
