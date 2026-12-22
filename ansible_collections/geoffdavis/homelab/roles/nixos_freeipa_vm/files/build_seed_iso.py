@@ -80,10 +80,13 @@ def main() -> int:
         rr_name="meta-data",
     )
 
-    iso.write(out_path)
+    # The ISO carries the setup key: create the file owner-only from the
+    # start (O_EXCL + O_NOFOLLOW: never reuse or follow an existing path),
+    # rather than tightening permissions after writing.
+    fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as fp:
+        iso.write_fp(fp)
     iso.close()
-    # Tight mode: ISO bytes contain the setup key, owner-only read.
-    os.chmod(out_path, 0o600)
     # Don't print the path — it's already known to the caller and stdout
     # can leak into ansible logs. Just exit 0.
     return 0

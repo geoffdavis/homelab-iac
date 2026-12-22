@@ -6,8 +6,8 @@
 hostname: {{ nixos_freeipa_vm_server_fqdn }}
 fqdn:     {{ nixos_freeipa_vm_server_fqdn }}
 # NOT setting `manage_etc_hosts: true`: it would write /etc/hosts using
-# cloud-init's view of the instance IP, which is the Incus bridge IP
-# (10.23.117.x), NOT the netbird overlay IP. We need the overlay IP for
+# cloud-init's view of the instance IP, which is the libvirt NAT address,
+# NOT the netbird overlay IP. We need the overlay IP for
 # ipa-server-install's `hostname -i` pre-check. The runcmd below patches
 # /etc/hosts explicitly after `netbird up` exposes the overlay IP.
 

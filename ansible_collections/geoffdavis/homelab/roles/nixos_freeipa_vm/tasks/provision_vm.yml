@@ -217,10 +217,22 @@
             argv: [virsh, define, "{{ nixos_freeipa_vm__domain_xml_remote }}"]
           changed_when: true
 
-        - name: Mark the domain autostart (survives host reboots)
-          ansible.builtin.command:
-            argv: [virsh, autostart, "{{ nixos_freeipa_vm_name }}"]
-          changed_when: true
+    # ---- Autostart: reconciled on every run, not only at creation, so a
+    # run interrupted between `virsh define` and here is repaired by the
+    # next one (otherwise the replica stays down after a host reboot).
+    - name: Read the domain's autostart setting
+      ansible.builtin.command:
+        argv: [virsh, dominfo, "{{ nixos_freeipa_vm_name }}"]
+      register: nixos_freeipa_vm__dominfo
+      check_mode: false  # read-only; runs under --check too
+      changed_when: false
+      failed_when: false
+
+    - name: Mark the domain autostart (survives host reboots)
+      ansible.builtin.command:
+        argv: [virsh, autostart, "{{ nixos_freeipa_vm_name }}"]
+      when: nixos_freeipa_vm__dominfo.stdout is not search('(?m)^Autostart:\\s+enable')
+      changed_when: true
 
     # ---- Start path: freshly defined OR pre-existing but shut off. ------
     - name: Start the domain
