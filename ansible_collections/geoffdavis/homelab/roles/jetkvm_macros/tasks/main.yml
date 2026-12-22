@@ -127,6 +127,23 @@
       {{ (jetkvm_macros__existing | rejectattr('id', 'in', jetkvm_macros__managed_ids) | list)
          + jetkvm_macros_set }}
 
+# Fill in what setKeyboardMacros would fill in, so what is sent is what is
+# stored: an omitted sortOrder becomes the macro's position + 1, and an
+# omitted step delay is clamped up to the minimum (50 ms). Without this a
+# macro that leaves either out would read back different and drift forever.
+- name: Fill the API's defaults into the merged set
+  ansible.builtin.set_fact:
+    jetkvm_macros__merged: >-
+      {%- set out = [] -%}
+      {%- for m in jetkvm_macros__merged -%}
+      {%- set steps = [] -%}
+      {%- for st in (m.steps | default([], true)) -%}
+      {{- steps.append(st | combine({'delay': st['delay'] | default(jetkvm_macros_min_delay, true)})) -}}
+      {%- endfor -%}
+      {{- out.append(m | combine({'sortOrder': m.sortOrder | default(loop.index, true), 'steps': steps})) -}}
+      {%- endfor -%}
+      {{ out }}
+
 - name: Check the merged set still fits the firmware's 25-macro ceiling
   ansible.builtin.assert:
     quiet: true
