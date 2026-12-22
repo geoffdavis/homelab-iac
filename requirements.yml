@@ -1,8 +1,9 @@
 ---
 # Collections ansible-lint installs before linting (it reads this file, not
-# the collection's galaxy.yml dependencies). Keep in step with galaxy.yml.
+# the collection's galaxy.yml dependencies). Keep in step with galaxy.yml:
+# the dependency-ranges pre-commit hook fails when they differ.
 collections:
   - name: community.general
-    version: ">=14.1.0,<14.2.0"
+    version: ">=14.1.0,<15.0.0"
   - name: freeipa.ansible_freeipa
     version: ">=1.18.0,<2.0.0"

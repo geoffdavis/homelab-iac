@@ -36,3 +36,13 @@ repos:
     rev: v1.7.7
     hooks:
       - id: actionlint
+
+  - repo: local
+    hooks:
+      - id: dependency-ranges
+        name: requirements.yml and galaxy.yml ranges match
+        entry: scripts/check-dependency-ranges.py
+        language: python
+        additional_dependencies: [pyyaml]
+        files: ^(requirements\.yml|ansible_collections/geoffdavis/homelab/galaxy\.yml)$
+        pass_filenames: false

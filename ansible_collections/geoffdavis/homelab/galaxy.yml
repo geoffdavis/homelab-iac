@@ -21,9 +21,9 @@ tags:
   - freeipa
   - jetkvm
 dependencies:
-  # community.general.timezone (freeipa_rsyslog) and the onepassword lookup
-  # (cloudflare_tunnel_ingress). Same range the private instance pins.
-  community.general: ">=10.0.0,<14.0.0"
+  # community.general.timezone (freeipa_rsyslog), htpasswd and the onepassword
+  # lookup. Same range as requirements.yml and the private instance.
+  community.general: ">=14.1.0,<15.0.0"
   # ipaclient (freeipa_client); ipagroup / ipahostgroup / ipahbacrule /
   # ipaservice (freeipa_client, console_server).
   freeipa.ansible_freeipa: ">=1.18.0,<2.0.0"
