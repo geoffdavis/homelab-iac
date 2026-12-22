@@ -136,11 +136,38 @@
       {{ jetkvm_macros__foreign | length }} pre-existing ones on {{ inventory_hostname }}
       exceeds the firmware limit of {{ jetkvm_macros_max_macros }}.
 
+# setKeyboardMacros rebuilds each step's keys/modifiers by appending to nil
+# slices, so an empty list reads back as null. Compare with both sides
+# normalised (null and [] alike become []), or a macro declaring
+# `modifiers: []` would drift forever.
+- name: Normalise the existing and merged sets for comparison
+  ansible.builtin.set_fact:
+    jetkvm_macros__existing_norm: >-
+      {%- set out = [] -%}
+          {%- for m in jetkvm_macros__existing -%}
+          {%- set steps = [] -%}
+          {%- for st in (m.steps | default([], true)) -%}
+          {{- steps.append(st | combine({'keys': st['keys'] | default([], true), 'modifiers': st['modifiers'] | default([], true)})) -}}
+          {%- endfor -%}
+          {{- out.append(m | combine({'steps': steps})) -}}
+          {%- endfor -%}
+          {{ out }}
+    jetkvm_macros__merged_norm: >-
+      {%- set out = [] -%}
+          {%- for m in jetkvm_macros__merged -%}
+          {%- set steps = [] -%}
+          {%- for st in (m.steps | default([], true)) -%}
+          {{- steps.append(st | combine({'keys': st['keys'] | default([], true), 'modifiers': st['modifiers'] | default([], true)})) -}}
+          {%- endfor -%}
+          {{- out.append(m | combine({'steps': steps})) -}}
+          {%- endfor -%}
+          {{ out }}
+
 - name: Decide whether anything actually changes
   ansible.builtin.set_fact:
     # Structural comparison of the parsed lists, so key order and escaping
     # in the API's JSON never count as drift.
-    jetkvm_macros__drift: "{{ jetkvm_macros__merged != jetkvm_macros__existing }}"
+    jetkvm_macros__drift: "{{ jetkvm_macros__merged_norm != jetkvm_macros__existing_norm }}"
 
 - name: Report the macro state
   ansible.builtin.debug:
@@ -203,10 +230,23 @@
       register: jetkvm_macros__verify
       no_log: true
 
+    - name: Normalise what the console returned
+      ansible.builtin.set_fact:
+        jetkvm_macros__verify_norm: >-
+          {%- set out = [] -%}
+          {%- for m in (jetkvm_macros__verify.json.result | default([], true)) -%}
+          {%- set steps = [] -%}
+          {%- for st in (m.steps | default([], true)) -%}
+          {{- steps.append(st | combine({'keys': st['keys'] | default([], true), 'modifiers': st['modifiers'] | default([], true)})) -}}
+          {%- endfor -%}
+          {{- out.append(m | combine({'steps': steps})) -}}
+          {%- endfor -%}
+          {{ out }}
+
     - name: Verify the console now carries the merged set
       ansible.builtin.assert:
         quiet: true
-        that: jetkvm_macros__verify.json.result | default([], true) == jetkvm_macros__merged
+        that: jetkvm_macros__verify_norm == jetkvm_macros__merged_norm
         fail_msg: >-
           {{ inventory_hostname }}: the console's macros after the write differ
           from the merged set.
