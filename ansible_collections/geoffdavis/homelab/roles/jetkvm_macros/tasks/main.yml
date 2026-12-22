@@ -140,7 +140,14 @@
       {%- for st in (m.steps | default([], true)) -%}
       {{- steps.append(st | combine({'delay': st['delay'] | default(jetkvm_macros_min_delay, true)})) -}}
       {%- endfor -%}
-      {{- out.append(m | combine({'sortOrder': m['sortOrder'] if (m['sortOrder'] is defined and m['sortOrder'] is not none) else loop.index, 'steps': steps})) -}}
+      {%- if loop.index0 < (jetkvm_macros__foreign | length) -%}
+      {%- set order = m['sortOrder'] | default(0, true) -%}
+      {%- elif m['sortOrder'] is defined and m['sortOrder'] is not none -%}
+      {%- set order = m['sortOrder'] -%}
+      {%- else -%}
+      {%- set order = loop.index -%}
+      {%- endif -%}
+      {{- out.append(m | combine({'sortOrder': order, 'steps': steps})) -}}
       {%- endfor -%}
       {{ out }}
 
