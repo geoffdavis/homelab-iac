@@ -1,0 +1,59 @@
+---
+# tasks/push_one.yml — jetkvm_freeze_catcher
+#
+# Push ONE rendered file to the console, as chunked base64 over Ansible's own
+# connection, then decode and checksum-verify it on the device.
+#
+# WHY CHUNKED. The first live run sent each file as a single
+# `printf '%s' '<base64>' | base64 -d` raw command. supervise.sh (~2.4 KB of
+# base64) and the init script (~4.5 KB) both went through fine; catcher.sh
+# (~13.4 KB) killed the connection outright — "Shared connection ... closed",
+# reported by Ansible as UNREACHABLE. dropbear caps the length of an exec
+# request, and a raw command carries its whole payload on that command line.
+#
+# So the payload is appended in bounded chunks and only decoded once it is
+# all there. Each chunk is small, ordinary, and retryable, and no single
+# request has to be large.
+#
+# Truncate-then-append (`: >` first) rather than appending blind, so a run
+# that died half way through leaves nothing behind to corrupt the next one.
+
+- name: Start a clean base64 staging file for {{ jetkvm_freeze_catcher__file.name }}
+  ansible.builtin.raw: ": > {{ jetkvm_freeze_catcher__file.dest }}.b64 && echo truncated"
+  register: jetkvm_freeze_catcher__trunc
+  changed_when: false
+  failed_when: "'truncated' not in jetkvm_freeze_catcher__trunc.stdout"
+
+- name: Append the base64 chunks for {{ jetkvm_freeze_catcher__file.name }}
+  ansible.builtin.raw: "printf '%s' '{{ item }}' >> {{ jetkvm_freeze_catcher__file.dest }}.b64"
+  loop: >-
+    {{ jetkvm_freeze_catcher__file.b64 | list
+       | batch(jetkvm_freeze_catcher_chunk_chars | int)
+       | map('join') | list }}
+  loop_control:
+    label: "{{ jetkvm_freeze_catcher__file.name }} chunk {{ ansible_loop.index }}/{{ ansible_loop.length }}"
+    extended: true
+  changed_when: true
+
+# Decode and verify in one step, and only then move it into place. Verifying
+# by checksum rather than by exit code is the point: a transfer that lost a
+# chunk still "succeeds" at every individual step, and a half-written
+# catcher.sh is a watcher that cannot fire.
+- name: Decode, verify and install {{ jetkvm_freeze_catcher__file.name }}
+  ansible.builtin.raw: |
+    set -e
+    base64 -d {{ jetkvm_freeze_catcher__file.dest }}.b64 > {{ jetkvm_freeze_catcher__file.dest }}.ansible-new
+    rm -f {{ jetkvm_freeze_catcher__file.dest }}.b64
+    actual=$(sha256sum {{ jetkvm_freeze_catcher__file.dest }}.ansible-new | cut -d' ' -f1)
+    if [ "$actual" != "{{ jetkvm_freeze_catcher__file.sum }}" ]; then
+      rm -f {{ jetkvm_freeze_catcher__file.dest }}.ansible-new
+      echo "CHECKSUM MISMATCH for {{ jetkvm_freeze_catcher__file.dest }}: $actual != {{ jetkvm_freeze_catcher__file.sum }}" >&2
+      exit 1
+    fi
+    chmod 0755 {{ jetkvm_freeze_catcher__file.dest }}.ansible-new
+    mv {{ jetkvm_freeze_catcher__file.dest }}.ansible-new {{ jetkvm_freeze_catcher__file.dest }}
+    sync
+    echo installed
+  register: jetkvm_freeze_catcher__installed_one
+  changed_when: "'installed' in jetkvm_freeze_catcher__installed_one.stdout"
+  failed_when: "'installed' not in jetkvm_freeze_catcher__installed_one.stdout"

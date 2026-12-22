@@ -68,3 +68,9 @@
 - `zigbee_sniffer_capture`: ZShark runs as a system account,
   `zigbee_sniffer_capture_zshark_user` (now default `zshark`), which the
   role creates unless `zigbee_sniffer_capture_zshark_user_create` is false.
+- Add `jetkvm_freeze_catcher`. Internal variables renamed from `_fc_*` to
+  `jetkvm_freeze_catcher__*`; no option changes. Deployed comments in
+  `catcher.sh`, `supervise.sh` and the init script no longer describe the
+  author's deployment (consoles, hosts, addresses), so the files differ and
+  an enabled console gets them reinstalled and its catcher restarted on the
+  next run.

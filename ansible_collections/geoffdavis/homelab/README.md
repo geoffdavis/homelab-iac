@@ -28,6 +28,7 @@ collection.
 | [`unifi_network_ip_reservation`](roles/unifi_network_ip_reservation/README.md) | NetBox DHCP reservations pushed to UniFi fixed-IP client settings |
 | [`unifi_network_port_forward`](roles/unifi_network_port_forward/README.md) | UniFi port-forward rules |
 | [`local_admin`](roles/local_admin/README.md) | A local, key-only admin account with passwordless sudo, for hosts whose people log in through FreeIPA |
+| [`jetkvm_freeze_catcher`](roles/jetkvm_freeze_catcher/README.md) | Resident watcher on a JetKVM that sends Magic SysRq W then C from the console keyboard when the host behind it freezes, so the freeze lands in `efi_pstore`; default off, disarms where not enabled |
 | [`jetkvm_macros`](roles/jetkvm_macros/README.md) | Merges a declared `keyboard_macros` set into JetKVM consoles, reboots to apply and verifies the reload |
 | [`zigbee_sniffer_capture`](roles/zigbee_sniffer_capture/README.md) | ZShark on a ConBee II feeding a tcpdump ring of Zigbee traffic |
 | [`zigbee_sniffer_display`](roles/zigbee_sniffer_display/README.md) | Status display for the sniffer on an Adafruit Mini PiTFT |
