@@ -92,7 +92,7 @@ LOG_MAX_BYTES={{ jetkvm_freeze_catcher_log_max_bytes }}
 
 # 1 = detect and log exactly as normal, but never write to the HID. Use this
 # to prove the detection path on a host before letting it crash anything.
-DRY_RUN={{ 1 if jetkvm_freeze_catcher_dry_run else 0 }}
+DRY_RUN={{ 1 if jetkvm_freeze_catcher_dry_run | bool else 0 }}
 
 FAILS=0
 ARMED=0
