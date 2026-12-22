@@ -23,10 +23,26 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Join FreeIPA
-  ansible.builtin.import_tasks: ipa_client.yml
+- name: Hold the IPA admin password for this role's tasks
+  ansible.builtin.set_fact:
+    console_server__ipa_admin_password: "{{ console_server_ipa_admin_password }}"
+  no_log: true
 
-- name: Realm objects (group, HBAC, HTTP service)
+- name: Check that the host is enrolled in FreeIPA
+  ansible.builtin.stat:
+    path: /etc/ipa/default.conf
+  register: console_server__ipa_conf
+
+- name: Require the FreeIPA join first
+  ansible.builtin.assert:
+    that: console_server__ipa_conf.stat.exists
+    fail_msg: >-
+      This host is not enrolled in FreeIPA. Run geoffdavis.homelab.freeipa_client
+      before this role (in the same play, it joins the host and gives it the
+      console HBAC rule).
+    quiet: true
+
+- name: Realm objects (group members, HTTP service)
   ansible.builtin.import_tasks: realm.yml
 
 - name: Conserver

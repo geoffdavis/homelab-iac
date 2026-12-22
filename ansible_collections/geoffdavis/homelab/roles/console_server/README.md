@@ -20,16 +20,16 @@ ssh (IPA user, HBAC) ───────────────────�
 
 ## How it works
 
-### FreeIPA enrolment and objects
+### FreeIPA objects
 
-The host joins the realm with `ipa-client-install` as `admin` (the password
-is read from 1Password on the controller, never logged), with `--mkhomedir`,
-`--no-ntp` and no DNS update. It is skipped once `/etc/ipa/default.conf`
-exists. Then, from the host itself, it ensures the IPA group
-(`console_server_ipa_group`, members added without removing others), an
-HBAC rule allowing that group `sshd` and `login` on this host, and an
-`HTTP/<fqdn>` service principal (created with `force`, so the name need not
-resolve in IPA's DNS).
+The host must already be enrolled: run
+[`freeipa_client`](../freeipa_client/README.md) first in the same play. That
+role joins the realm and owns the HBAC rule letting the console group onto
+console servers (point it at a host group the console servers join). This
+role checks for `/etc/ipa/default.conf` and stops if it is missing. Then,
+from the host itself, it ensures the IPA group (`console_server_ipa_group`,
+members added without removing others) and an `HTTP/<fqdn>` service
+principal (created with `force`, so the name need not resolve in IPA's DNS).
 
 ### conserver
 
@@ -80,11 +80,8 @@ systemd drop-in also restarts nginx whenever it fails
 | --- | --- | --- |
 | `console_server_consoles` | **required** | List of `{name, channel, device, baud?}`. `name`: `[a-z0-9-]`, used as console, unit and URL path. `device`: `/dev/serial/by-id/…` or `by-path`. |
 | `console_server_baud` | `115200` | Baud rate when a console sets none. |
-| `console_server_fqdn` | `{{ ansible_host }}` | Browser name, IPA host name and certificate subject. Must sit under Authelia's session cookie domain. |
-| `console_server_ipa_domain` | **required** | FreeIPA DNS domain. |
-| `console_server_ipa_realm` | **required** | Kerberos realm. |
-| `console_server_ipa_servers` | **required** | IPA servers to enrol against; list only ones that answer. |
-| `console_server_ipa_admin_op_item` / `_op_vault` | **required** | 1Password item and vault holding the IPA admin password. |
+| `console_server_fqdn` | `{{ ansible_host }}` | Browser name, certificate subject and HTTP service principal; keep it equal to the host's IPA name. Must sit under Authelia's session cookie domain. |
+| `console_server_ipa_admin_password` | **required** | IPA admin password, resolved once per play (the value `freeipa_client` gets). |
 | `console_server_ipa_group` | `console-users` | IPA group allowed on the host. |
 | `console_server_ipa_group_members` | `[]` | Users added to the group. |
 | `console_server_ttyd_version` / `_sha256` | `1.7.7` / pinned | ttyd release and its checksum. |
@@ -99,8 +96,10 @@ systemd drop-in also restarts nginx whenever it fails
 - **An Authelia access rule** for `console_server_fqdn` restricting it to
   the IPA group. Without one, Authelia's default policy decides, and that
   may let any authenticated user in.
-- The two 1Password items exist, and the controller can read them with
-  `op` (the `community.general.onepassword` lookup).
+- The host is enrolled in FreeIPA (`freeipa_client`), with an HBAC rule
+  for the console group.
+- The break-glass 1Password item exists, and the controller can read it
+  with `op` (the `community.general.onepassword` lookup).
 - Collections `community.general` and `freeipa.ansible_freeipa` on the
   controller.
 
@@ -109,18 +108,33 @@ systemd drop-in also restarts nginx whenever it fails
 ```yaml
 - hosts: console_servers
   become: true
+  pre_tasks:
+    - name: Read the IPA admin password once
+      ansible.builtin.set_fact:
+        ipa_admin_password: "{{ lookup('community.general.onepassword', 'ipa-admin', field='password', vault='Infrastructure') }}"
+      no_log: true
   roles:
-    - geoffdavis.homelab.console_server
+    - role: geoffdavis.homelab.freeipa_client
+      vars:
+        freeipa_client_admin_password: "{{ ipa_admin_password }}"
+    - role: geoffdavis.homelab.console_server
+      vars:
+        console_server_ipa_admin_password: "{{ ipa_admin_password }}"
 ```
 
 ```yaml
 # host_vars/console-a.yml
 console_server_fqdn: console-a.example.net
-console_server_ipa_domain: ipa.example.net
-console_server_ipa_realm: IPA.EXAMPLE.NET
-console_server_ipa_servers: [ipa-a.example.net]
-console_server_ipa_admin_op_vault: Infrastructure
-console_server_ipa_admin_op_item: ipa-admin
+freeipa_client_hostname: console-a.example.net
+freeipa_client_domain: ipa.example.net
+freeipa_client_realm: IPA.EXAMPLE.NET
+freeipa_client_servers: [ipa-a.ipa.example.net]
+freeipa_client_hostgroups:
+  - name: console-servers
+freeipa_client_hbac_rules:
+  - name: allow_console_users_on_console_servers
+    groups: [console-users]
+    hostgroups: [console-servers]
 console_server_ipa_group_members: [alice]
 console_server_authelia_url: https://auth.example.net
 console_server_breakglass_op_vault: Infrastructure

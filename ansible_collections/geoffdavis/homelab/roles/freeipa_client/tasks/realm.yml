@@ -1,0 +1,94 @@
+---
+# Run on the host itself: once enrolled it carries ipalib and the realm
+# config, so ipaapi_context: client works without targeting a server.
+# Nothing to do in check mode before the first join (no realm config yet).
+
+# After a real join, look again: the stat in main.yml predates it.
+- name: Check whether the host is enrolled now
+  ansible.builtin.stat:
+    path: /etc/ipa/default.conf
+  register: freeipa_client__default_conf
+
+- name: Manage this host's realm objects
+  when: freeipa_client__default_conf.stat.exists
+  block:
+    - name: Ensure the host groups exist
+      freeipa.ansible_freeipa.ipahostgroup:
+        ipaadmin_password: "{{ freeipa_client__admin_password }}"
+        ipaapi_context: client
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+      loop: "{{ freeipa_client_hostgroups }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: freeipa_client__hostgroups_ensured
+      no_log: true
+
+    # Check mode can't add to (or point a rule at) a group it only reported
+    # it would create; those tasks are skipped for such groups.
+    - name: Note the groups check mode would create
+      ansible.builtin.set_fact:
+        freeipa_client__would_create: >-
+          {{ freeipa_client__hostgroups_ensured.results | selectattr('changed')
+             | map(attribute='item.name') | list
+             if ansible_check_mode else [] }}
+
+    # action: member adds without replacing, so other hosts stay members.
+    - name: Add this host to its host groups
+      freeipa.ansible_freeipa.ipahostgroup:
+        ipaadmin_password: "{{ freeipa_client__admin_password }}"
+        ipaapi_context: client
+        name: "{{ item.name }}"
+        host: ["{{ freeipa_client_hostname }}"]
+        action: member
+      loop: "{{ freeipa_client_hostgroups }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.name not in freeipa_client__would_create
+      no_log: true
+
+    # A rule can only name groups that exist. Ensuring one with no member
+    # list leaves its members alone.
+    - name: Ensure the user groups the HBAC rules name exist
+      freeipa.ansible_freeipa.ipagroup:
+        ipaadmin_password: "{{ freeipa_client__admin_password }}"
+        ipaapi_context: client
+        name: "{{ item }}"
+      loop: "{{ freeipa_client_hbac_rules | map(attribute='groups') | flatten | unique }}"
+      register: freeipa_client__groups_ensured
+      no_log: true
+
+    - name: Ensure the host groups the HBAC rules name exist
+      freeipa.ansible_freeipa.ipahostgroup:
+        ipaadmin_password: "{{ freeipa_client__admin_password }}"
+        ipaapi_context: client
+        name: "{{ item }}"
+      loop: "{{ freeipa_client_hbac_rules | map(attribute='hostgroups') | flatten | unique }}"
+      register: freeipa_client__rule_hostgroups_ensured
+      no_log: true
+
+    - name: Note the rule groups check mode would create
+      ansible.builtin.set_fact:
+        freeipa_client__would_create: >-
+          {{ (freeipa_client__would_create
+              + ((freeipa_client__groups_ensured.results
+                  + freeipa_client__rule_hostgroups_ensured.results)
+                 | selectattr('changed') | map(attribute='item') | list))
+             if ansible_check_mode else [] }}
+
+    # Only matters if the realm's allow_all rule is disabled, but stating the
+    # intended access is what keeps it working when it is.
+    - name: Ensure the HBAC rules
+      freeipa.ansible_freeipa.ipahbacrule:
+        ipaadmin_password: "{{ freeipa_client__admin_password }}"
+        ipaapi_context: client
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        group: "{{ item.groups }}"
+        hostgroup: "{{ item.hostgroups }}"
+        hbacsvc: "{{ item.services | default(['sshd', 'login']) }}"
+      loop: "{{ freeipa_client_hbac_rules }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: (item.groups + item.hostgroups) | intersect(freeipa_client__would_create) | length == 0
+      no_log: true

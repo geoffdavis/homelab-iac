@@ -24,6 +24,30 @@
     name: "{{ zigbee_sniffer_capture_packages }}"
     state: present
 
+# Create only: an account that already exists (say, a person's, from an
+# older setup) is left exactly as it is, home and shell included.
+- name: Check whether the ZShark account exists
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ zigbee_sniffer_capture_zshark_user }}"
+    fail_key: false
+  check_mode: false
+  when: zigbee_sniffer_capture_zshark_user_create
+
+- name: Create the ZShark account
+  ansible.builtin.user:
+    name: "{{ zigbee_sniffer_capture_zshark_user }}"
+    system: true
+    groups: [dialout]
+    append: true
+    home: /var/lib/{{ zigbee_sniffer_capture_zshark_user }}
+    create_home: true
+    shell: /usr/sbin/nologin
+    comment: ZShark Zigbee sniffer
+  when:
+    - zigbee_sniffer_capture_zshark_user_create
+    - ansible_facts.getent_passwd[zigbee_sniffer_capture_zshark_user] is none
+
 - name: Install the ZShark unit
   ansible.builtin.template:
     src: zshark.service.j2

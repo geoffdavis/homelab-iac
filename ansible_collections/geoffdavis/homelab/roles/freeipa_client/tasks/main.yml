@@ -1,0 +1,98 @@
+---
+- name: Hold the admin password for this role's tasks
+  ansible.builtin.set_fact:
+    freeipa_client__admin_password: "{{ freeipa_client_admin_password }}"
+  no_log: true
+
+# ipaclient installs packages without refreshing the index; on a host whose
+# cache is older than the mirror's pool, that fetches versions that are gone.
+- name: Refresh the apt index
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts.os_family == 'Debian'
+
+- name: Install what realm users need on the host
+  ansible.builtin.package:
+    name: "{{ freeipa_client_extra_packages }}"
+    state: present
+  when: freeipa_client_extra_packages | length > 0
+
+- name: Check whether the host is enrolled
+  ansible.builtin.stat:
+    path: /etc/ipa/default.conf
+  register: freeipa_client__default_conf
+
+# ipaclient's own test step reports an already enrolled host and skips the
+# join, so this is safe to run on every play. The password goes to its
+# modules, not onto a command line.
+#
+# Not in check mode: its test module doesn't support check mode, and
+# ansible-core 2.19+ templates the delegate_to of its later tasks (from that
+# skipped test's result) before their when, which fails the run. Check mode
+# reports the join instead.
+- name: Report the join check mode would do
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Enrolled; ipaclient would leave the host alone.'
+         if freeipa_client__default_conf.stat.exists
+         else 'Not enrolled; would join ' ~ freeipa_client_realm ~ ' as ' ~ freeipa_client_hostname ~ '.' }}
+  changed_when: not freeipa_client__default_conf.stat.exists
+  when: ansible_check_mode
+
+# Installing freeipa-client pulls in libsss-sudo, which adds "sss" to the
+# sudoers line of nsswitch.conf. Until the join configures sssd, sudo
+# (1.9.16p2 on Debian 13) fails outright on "unable to get defaults from
+# sss", so every become after the install fails and the host is left with
+# no working sudo. Install and take sss back out in one become; the join
+# puts it back once sssd is running.
+- name: Install the client packages, keeping sudo usable until the join
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      before=$(dpkg-query -W -f='${Status}' freeipa-client 2>/dev/null || true)
+      DEBIAN_FRONTEND=noninteractive apt-get install -y freeipa-client
+      sed -i 's/^sudoers:.*/sudoers:        files/' /etc/nsswitch.conf
+      [ "$before" = "install ok installed" ] || echo installed
+    executable: /bin/bash
+  register: freeipa_client__install
+  changed_when: "'installed' in freeipa_client__install.stdout_lines"
+  when:
+    - not ansible_check_mode
+    - not freeipa_client__default_conf.stat.exists
+    - ansible_facts.os_family == 'Debian'
+
+- name: Join the realm
+  when: not ansible_check_mode
+  ansible.builtin.include_role:
+    name: freeipa.ansible_freeipa.ipaclient
+  vars:
+    ipaclient_domain: "{{ freeipa_client_domain }}"
+    ipaclient_realm: "{{ freeipa_client_realm }}"
+    ipaclient_servers: "{{ freeipa_client_servers }}"
+    ipaclient_hostname: "{{ freeipa_client_hostname }}"
+    ipaclient_mkhomedir: "{{ freeipa_client_mkhomedir }}"
+    ipaclient_no_ntp: "{{ freeipa_client_no_ntp }}"
+    ipaclient_install_packages: "{{ ansible_facts.os_family != 'Debian' }}"
+    ipaadmin_principal: admin
+    ipaadmin_password: "{{ freeipa_client__admin_password }}"
+    state: present
+
+# The other half of the install step above: once enrolled, sssd is running
+# and sudo can consult it for IPA sudo rules. "files" stays first so local
+# sudoers (the local admin) works when the realm doesn't.
+- name: Let sudo read IPA sudo rules through sssd
+  ansible.builtin.lineinfile:
+    path: /etc/nsswitch.conf
+    regexp: '^sudoers:'
+    line: "sudoers:        files sss"
+  when:
+    - ansible_facts.os_family == 'Debian'
+    - freeipa_client__default_conf.stat.exists or not ansible_check_mode
+
+- name: Realm objects for this host
+  ansible.builtin.import_tasks: realm.yml
+
+- name: Shadowed realm users
+  ansible.builtin.import_tasks: shadowed_users.yml
+  when: freeipa_client_check_shadowed_users

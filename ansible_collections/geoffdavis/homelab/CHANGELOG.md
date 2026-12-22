@@ -54,3 +54,17 @@
   renamed to `<role>__*`; no option changes.
 - Add `jetkvm_macros`. Internal variables renamed from `_jetkvm_*` to
   `jetkvm_macros__*`; no option changes.
+- Add `freeipa_client`: the realm join, now through
+  `freeipa.ansible_freeipa.ipaclient` (already-enrolled hosts are skipped by
+  its own test, and the admin password no longer goes on a command line),
+  plus IPA host-group membership, HBAC rules pointed at host groups, and a
+  check that no local account hides a realm user.
+- `console_server` no longer joins the realm or manages its HBAC rule: run
+  `freeipa_client` first. Removed `console_server_ipa_domain`, `_realm`,
+  `_servers` and `_admin_op_item`/`_op_vault`; new required
+  `console_server_ipa_admin_password`, resolved once by the play. The role
+  stops on a host that is not enrolled, and installs certmonger itself.
+- Add `local_admin`: a local key-only admin with passwordless sudo.
+- `zigbee_sniffer_capture`: ZShark runs as a system account,
+  `zigbee_sniffer_capture_zshark_user` (now default `zshark`), which the
+  role creates unless `zigbee_sniffer_capture_zshark_user_create` is false.

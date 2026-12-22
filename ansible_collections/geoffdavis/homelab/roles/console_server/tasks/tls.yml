@@ -1,6 +1,11 @@
 ---
 # Issued by the IPA CA (browsers must trust that CA, or the root it chains
 # to) and renewed by certmonger, which reloads nginx after each renewal.
+- name: Install certmonger
+  ansible.builtin.apt:
+    name: certmonger
+    state: present
+
 - name: Create the certificate directory
   ansible.builtin.file:
     path: /etc/ssl/console-server

@@ -14,8 +14,12 @@ argument_specs:
         description: Zigbee channel; must match ZHA's.
       zigbee_sniffer_capture_zshark_user:
         type: str
-        required: true
-        description: Account ZShark runs as. It must exist on the host and be able to open the ConBee (dialout group).
+        description: Account ZShark runs as.
+      zigbee_sniffer_capture_zshark_user_create:
+        type: bool
+        description:
+          - Create zigbee_sniffer_capture_zshark_user as a system account in dialout, home under /var/lib.
+          - If false, the account must already exist and be able to open the ConBee (dialout group).
       zigbee_sniffer_capture_apt_key:
         type: str
       zigbee_sniffer_capture_apt_repo:

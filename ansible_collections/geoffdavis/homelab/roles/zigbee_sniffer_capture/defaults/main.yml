@@ -8,7 +8,12 @@
 # zigbee_sniffer_capture_device: /dev/serial/by-id/usb-dresden_elektronik_...-if00
 # zigbee_sniffer_capture_channel: 15
 
-# Also required: zigbee_sniffer_capture_zshark_user, the account ZShark runs as.
+# The account ZShark runs as. By default the role creates it as a system
+# account in dialout (to open the ConBee) with its home, where ZShark keeps
+# its settings, under /var/lib. An account that already exists is never
+# changed. Set _create to false to require an existing account instead.
+zigbee_sniffer_capture_zshark_user: zshark
+zigbee_sniffer_capture_zshark_user_create: true
 
 # dresden elektronik's apt repo (deCONZ/ZShark). ZShark is closed source and
 # only ships as a .deb, which is also why the sniffer isn't a NixOS host.

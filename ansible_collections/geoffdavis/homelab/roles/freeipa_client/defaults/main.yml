@@ -1,0 +1,40 @@
+---
+# defaults/main.yml — freeipa_client
+#
+# Joins a Debian-family host to a FreeIPA realm (through
+# freeipa.ansible_freeipa's ipaclient role) and gives it its realm-side
+# access: IPA host groups it belongs to and the HBAC rules for them. See
+# README.md.
+#
+# Required (set in inventory or the play): freeipa_client_domain,
+# freeipa_client_realm, freeipa_client_servers and
+# freeipa_client_admin_password.
+
+# The host's name in the realm. It also becomes the system hostname: the
+# join sets it, as ipa-client-install does.
+freeipa_client_hostname: "{{ ansible_facts.fqdn | default(inventory_hostname) }}"
+
+# Create the home directory at first login (pam_mkhomedir).
+freeipa_client_mkhomedir: true
+
+# Leave time sync alone (systemd-timesyncd on Debian) instead of switching
+# the host to chrony pointed at the IPA servers.
+freeipa_client_no_ntp: true
+
+# Extra packages realm users need on the host, above all their login
+# shells: sshd refuses a user whose shell doesn't exist.
+freeipa_client_extra_packages: []
+
+# IPA host groups this host is a member of. Each is created if missing and
+# the host is added without removing other members.
+freeipa_client_hostgroups: []
+
+# HBAC rules to ensure. Each names user groups and host groups; both are
+# created if missing (empty), and the rule's other settings are replaced.
+# Pointing rules at host groups, not hosts, means no host has to edit a
+# rule to be covered by it.
+freeipa_client_hbac_rules: []
+
+# Fail when a local account (in /etc/passwd) has the same name as a realm
+# user: with nsswitch "files sss" the local account hides the realm one.
+freeipa_client_check_shadowed_users: true

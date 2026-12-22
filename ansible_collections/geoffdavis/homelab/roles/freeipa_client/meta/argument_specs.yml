@@ -1,0 +1,81 @@
+---
+argument_specs:
+  main:
+    short_description: Join a Debian host to FreeIPA and give it its host groups and HBAC rules.
+    description:
+      - >-
+        Wraps freeipa.ansible_freeipa.ipaclient, which skips hosts that are
+        already enrolled. Then, from the enrolled host (ipaapi_context:
+        client), ensures its IPA host groups and the HBAC rules for them.
+    options:
+      freeipa_client_domain:
+        type: str
+        required: true
+        description: FreeIPA DNS domain, e.g. ipa.example.net.
+      freeipa_client_realm:
+        type: str
+        required: true
+        description: Kerberos realm, e.g. IPA.EXAMPLE.NET.
+      freeipa_client_servers:
+        type: list
+        elements: str
+        required: true
+        description: FreeIPA servers to enrol against. List only servers that answer.
+      freeipa_client_admin_password:
+        type: str
+        required: true
+        no_log: true
+        description:
+          - >-
+            Password of the IPA admin principal, used to enrol the host and to
+            manage its host groups and HBAC rules. Resolve it once per play
+            (e.g. a set_fact in pre_tasks), not as a lazy lookup that every
+            task would evaluate again.
+      freeipa_client_hostname:
+        type: str
+        description: Host name in the realm; also set as the system hostname. Defaults to the host's FQDN fact.
+      freeipa_client_mkhomedir:
+        type: bool
+      freeipa_client_no_ntp:
+        type: bool
+      freeipa_client_extra_packages:
+        type: list
+        elements: str
+        description: Packages realm users need, e.g. their login shells (sshd refuses a user whose shell is missing).
+      freeipa_client_hostgroups:
+        type: list
+        elements: dict
+        description: IPA host groups this host joins.
+        options:
+          name:
+            type: str
+            required: true
+          description:
+            type: str
+      freeipa_client_hbac_rules:
+        type: list
+        elements: dict
+        description: HBAC rules to ensure.
+        options:
+          name:
+            type: str
+            required: true
+          description:
+            type: str
+          groups:
+            type: list
+            elements: str
+            required: true
+            description: User groups the rule allows.
+          hostgroups:
+            type: list
+            elements: str
+            required: true
+            description: Host groups the rule applies to.
+          services:
+            type: list
+            elements: str
+            default: [sshd, login]
+            description: HBAC services the rule allows.
+      freeipa_client_check_shadowed_users:
+        type: bool
