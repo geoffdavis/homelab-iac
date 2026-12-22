@@ -21,6 +21,7 @@ collection.
 | [`freeipa_autopatch`](roles/freeipa_autopatch/README.md) | Security-only dnf-automatic, daily netbird upgrade and a per-site staggered reboot on FreeIPA replica VMs |
 | [`freeipa_rsyslog`](roles/freeipa_rsyslog/README.md) | Forwards FreeIPA replica journals to a syslog catcher (RFC5424/TCP) and pins UTC |
 | [`freeipa_metrics`](roles/freeipa_metrics/README.md) | node_exporter plus ipa-healthcheck and netbird textfile metrics on FreeIPA replicas |
+| [`nixos_freeipa_vm`](roles/nixos_freeipa_vm/README.md) | Rocky Linux libvirt/KVM VM on a NixOS host (zvol, cloud-init seed ISO, netbird) as the carrier for a FreeIPA replica |
 | [`netbox_status_gate`](roles/netbox_status_gate/README.md) | Skips hosts whose NetBox status isn't `active`/`staged`, before connecting; import from `pre_tasks` |
 | [`unifi_network_dhcp_pxe`](roles/unifi_network_dhcp_pxe/README.md) | Network-boot (PXE) DHCP options on selected UniFi networks |
 | [`unifi_network_dns_record`](roles/unifi_network_dns_record/README.md) | UniFi static DNS records, from host vars or from NetBox (netbox-dns), with orphan reporting |
