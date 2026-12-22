@@ -1,17 +1,26 @@
 ---
 # tasks/main.yml — jetkvm_macros
 #
-# Device constraints that shape every task here:
-#   - no python  → `raw` only on-device, and the play sets gather_facts: false
-#   - no sftp-server → no copy/template/script; transfer is cat-over-ssh
-#   - busybox, not GNU → no `stat`, no `jq`; `sha256sum` and `ls -l` do exist
-#
-# --check: ansible.builtin.raw declares `check_mode: support: none`, and
-# Ansible SKIPS such tasks under --check rather than simulating them. Every
-# read-only raw task below therefore carries `check_mode: false` so it runs
-# for real — that's what makes --check useful here (it reports real drift
-# against the real device) instead of vacuous. The write half is guarded on
-# `not ansible_check_mode` and is genuinely skipped.
+# Everything runs on the control node against the console's JetKVM API
+# (POST <url>/api/rpc, JSON-RPC 2.0, Authorization: Bearer <token>):
+# getKeyboardMacros to read, setKeyboardMacros to write. The app applies and
+# saves the list itself, so nothing touches the console's filesystem and
+# nothing reboots. --check is a real dry run: the read runs for real and
+# reports drift; the write is skipped.
+
+- name: Require the API token
+  delegate_to: localhost
+  ansible.builtin.assert:
+    quiet: true
+    that: jetkvm_macros_api_token | default('', true) | length > 0
+    fail_msg: >-
+      jetkvm_macros_api_token is empty for {{ inventory_hostname }}: give the
+      console an admin-role API token and set it in inventory.
+
+- name: Hold the API token for this role's calls
+  ansible.builtin.set_fact:
+    jetkvm_macros__token: "{{ jetkvm_macros_api_token }}"
+  no_log: true
 
 # ── control-node validation: nothing reaches a console until this passes ──
 - name: Validate the declared macro set against the firmware's limits
@@ -65,29 +74,37 @@
       (the firmware CLAMPS an out-of-range delay silently; this role refuses it
       instead, so what lands on the device is what the repo declares).
 
-# ── read the device's current config ─────────────────────────────────────
-# no_log: kvm_config.json carries `hashed_password` and `local_auth_token`
-# alongside the macros. This is a whole-device config file, not a macro file.
-- name: Read the console's current kvm_config.json
+# ── read the console's current macros ──────────────────────────────────
+- name: Read the console's macros through the API
+  delegate_to: localhost
   check_mode: false
+  ansible.builtin.uri:
+    url: "{{ jetkvm_macros_api_url }}/api/rpc"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ jetkvm_macros__token }}"
+    body_format: json
+    body: {jsonrpc: "2.0", id: 1, method: getKeyboardMacros}
+    timeout: "{{ jetkvm_macros_api_timeout }}"
+    status_code: [200]
+  register: jetkvm_macros__get
+  # no_log hides the request headers (the token); the macros carry nothing
+  # secret, and the assert below reports any API error.
   no_log: true
-  ansible.builtin.raw: "cat {{ jetkvm_macros_config_path }}"
-  register: jetkvm_macros__raw_config
-  changed_when: false
 
-- name: Parse the current config
-  no_log: true
-  ansible.builtin.set_fact:
-    jetkvm_macros__config: "{{ jetkvm_macros__raw_config.stdout | from_json }}"
+- name: Require a JSON-RPC result
+  ansible.builtin.assert:
+    quiet: true
+    that: "'result' in jetkvm_macros__get.json"
+    fail_msg: >-
+      {{ inventory_hostname }}: getKeyboardMacros returned
+      {{ jetkvm_macros__get.json.error | default(jetkvm_macros__get.json) }}
 
 - name: Split the console's existing macros into managed and foreign
   ansible.builtin.set_fact:
-    jetkvm_macros__existing: "{{ jetkvm_macros__config.keyboard_macros | default([], true) }}"
+    jetkvm_macros__existing: "{{ jetkvm_macros__get.json.result | default([], true) }}"
     jetkvm_macros__managed_ids: "{{ jetkvm_macros_set | map(attribute='id') | list }}"
 
-# A macro without an `id` would make the rejectattr below raise, and there
-# is no safe way to merge it (nothing to match on). Fail loudly rather than
-# silently dropping someone's hand-made macro.
 - name: Require every existing on-device macro to carry an id
   ansible.builtin.assert:
     quiet: true
@@ -121,10 +138,8 @@
 
 - name: Decide whether anything actually changes
   ansible.builtin.set_fact:
-    # Structural comparison of PARSED macros, never of file bytes: this role
-    # re-serializes the whole config, and Go's json.Encoder and Ansible's
-    # to_nice_json will never agree byte-for-byte on escaping. Comparing
-    # bytes would report a change on every single run.
+    # Structural comparison of the parsed lists, so key order and escaping
+    # in the API's JSON never count as drift.
     jetkvm_macros__drift: "{{ jetkvm_macros__merged != jetkvm_macros__existing }}"
 
 - name: Report the macro state
@@ -137,307 +152,64 @@
       → {{ 'CHANGE NEEDED' if jetkvm_macros__drift | bool else 'already in sync' }}
 
 # ── write half ───────────────────────────────────────────────────────────
-# Guarded on `not ansible_check_mode` explicitly rather than relying on each
-# module's own check-mode behavior: `stat`/`slurp` DO run under --check and
-# would blow up on the tempfile path that `tempfile` skipped creating.
 - name: Apply the merged macro set
   when:
     - jetkvm_macros__drift | bool
     - not ansible_check_mode
   block:
-    - name: Create a control-node staging dir
-      delegate_to: localhost
-      ansible.builtin.tempfile:
-        state: directory
-        suffix: jetkvm-macros
-      register: jetkvm_macros__stage
-
-    # indent=2 + sort_keys=false to match what the firmware's own
-    # json.Encoder.SetIndent("", "  ") writes and to preserve the file's
-    # existing key order, so the only difference from the device's copy is
-    # the macros themselves. Nothing depends on this (LoadConfig is a plain
-    # decode) — it just keeps a hand-diff of the backup readable.
-    - name: Render the merged config on the control node
-      delegate_to: localhost
-      no_log: true
-      ansible.builtin.copy:
-        content: >-
-          {{ (jetkvm_macros__config | combine({'keyboard_macros': jetkvm_macros__merged}))
-             | to_nice_json(indent=2, sort_keys=false) }}
-        dest: "{{ jetkvm_macros__stage.path }}/kvm_config.json"
-        mode: "0600"
-
-    # "Validate JSON on the control node before it ever reaches the device":
-    # read the rendered bytes back off disk and re-parse them, rather than
-    # trusting the in-memory value we just serialized. This is the check that
-    # stops a corrupt whole-device config — which holds the recovery path for
-    # a remote NAS — from being shipped to a console.
-    - name: Read the rendered config back off disk
-      delegate_to: localhost
-      no_log: true
-      ansible.builtin.slurp:
-        src: "{{ jetkvm_macros__stage.path }}/kvm_config.json"
-      register: jetkvm_macros__rendered
-
-    # Deliberately no `no_log` here even though the vars below hold the
-    # config: no_log would also suppress the failure message, and neither
-    # `that` (printed as source text, not evaluated) nor `fail_msg` names a
-    # secret. Hiding the reason a config was rejected is worse than not
-    # hiding a message that contains no secret.
-    - name: Validate the rendered config re-parses and lost none of the device's settings
-      ansible.builtin.assert:
-        quiet: true
-        that:
-          - jetkvm_macros__parsed.keys() | sort == jetkvm_macros__config.keys() | sort
-          - jetkvm_macros__parsed.keyboard_macros == jetkvm_macros__merged
-        fail_msg: >-
-          the rendered config for {{ inventory_hostname }} does not round-trip
-          cleanly — refusing to write it.
-      vars:
-        jetkvm_macros__parsed: "{{ jetkvm_macros__rendered.content | b64decode | from_json }}"
-
-    - name: Compute the rendered config's checksum on the control node
-      delegate_to: localhost
-      ansible.builtin.stat:
-        path: "{{ jetkvm_macros__stage.path }}/kvm_config.json"
-        checksum_algorithm: sha256
-      register: jetkvm_macros__local_stat
-
-    # Back up BEFORE writing. kvm_config.json is the device's whole config —
-    # password hash, network, USB, EDID — not just macros. Corrupting it on a
-    # remote console is how you lose the recovery path you keep the console for.
-    - name: Back up the current config on the device
-      ansible.builtin.raw: |
-        set -e
-        mkdir -p {{ jetkvm_macros_backup_dir }}
-        cp {{ jetkvm_macros_config_path }} \
-          {{ jetkvm_macros_backup_dir }}/kvm_config.json.$(date +%Y%m%dT%H%M%S)
-        # Prune oldest-first. Names sort lexically == chronologically because
-        # the stamp is %Y%m%dT%H%M%S. busybox `ls` has no --sort=time worth
-        # trusting here, and there is no `stat` on this device at all.
-        ls -1 {{ jetkvm_macros_backup_dir }} | sort -r \
-          | tail -n +{{ jetkvm_macros_backup_keep | int + 1 }} \
-          | while read -r f; do rm -f {{ jetkvm_macros_backup_dir }}/"$f"; done
-        ls -l {{ jetkvm_macros_backup_dir }}
-      register: jetkvm_macros__backup
-      changed_when: true
-
-    # Plain `ssh`, not Ansible's connection plugin, for the same reason the
-    # netbird play does it: there is no sftp-server, so copy/template cannot
-    # work, and a raw stream is the only transfer that does. Because it
-    # bypasses the connection plugin it sees none of
-    # ansible_ssh_common_args/ansible_ssh_private_key_file, so both are
-    # restated here (the CI runner needs the explicit key; the ephemeral
-    # runner has no known_hosts, and a firmware reflash regenerates the
-    # device's host keys anyway — set in the inventory).
-    - name: Push the merged config to the device (cat-over-ssh)
-      delegate_to: localhost
-      vars:
-        jetkvm_macros__identity_opt: >-
-          {{ ('-i ' + ansible_ssh_private_key_file)
-             if ansible_ssh_private_key_file is defined else '' }}
-      # `cmd:` rather than free-form, for the same splitter reason as the
-      # reconnect wait below.
-      ansible.builtin.shell:
-        cmd: |
-          set -eu
-          ssh_opts="-o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {{ jetkvm_macros__identity_opt }}"
-          ssh $ssh_opts {{ ansible_user }}@{{ ansible_host }} \
-            "cat > {{ jetkvm_macros_config_path }}.ansible-new" \
-            < {{ jetkvm_macros__stage.path | quote }}/kvm_config.json
-          echo staged
-      register: jetkvm_macros__push
-      changed_when: "'staged' in jetkvm_macros__push.stdout"
-
-    # Verify by checksum, never by exit code: a stream that died mid-transfer
-    # can still report success (seen twice during console bring-up).
-    - name: Verify the staged config's checksum on the device
-      ansible.builtin.raw: "sha256sum {{ jetkvm_macros_config_path }}.ansible-new"
-      register: jetkvm_macros__staged_sum
-      changed_when: false
-      failed_when: jetkvm_macros__local_stat.stat.checksum not in jetkvm_macros__staged_sum.stdout
-
-    - name: Install the merged config
-      ansible.builtin.raw: |
-        set -e
-        mv {{ jetkvm_macros_config_path }}.ansible-new {{ jetkvm_macros_config_path }}
-        sync
-        echo installed
-      register: jetkvm_macros__install
-      changed_when: "'installed' in jetkvm_macros__install.stdout"
-
-    # jetkvm_app calls LoadConfig() exactly once and guards it with
-    # `if config != nil { return }`; there is no SIGHUP or reload RPC. The
-    # supervisor in cmd/main.go does not respawn a killed child either, so
-    # "just restart the app" would leave the console dead. A reboot is the
-    # only supported way to make a written config take effect.
-    #
-    # Detached exactly like the netbird play's swap: rebooting drops the
-    # overlay tunnel this session is running over, and `setsid ... &` from a
-    # raw one-liner races the session teardown. Script file + busybox
-    # start-stop-daemon -b is the reliable double-fork.
-    # Read the firmware's config-load timestamp BEFORE the reboot, so the
-    # post-reboot check has something skew-free to compare against. See that
-    # task for why this is not done against the control node's clock.
-    - name: Record the firmware's current config-load timestamp
-      when: jetkvm_macros_reboot | bool
+    # setKeyboardMacros replaces the whole list, validates every macro
+    # (key names, counts, delays) and saves the config. It takes one
+    # parameter named "params" holding {macros: [...]}.
+    - name: Write the merged set through the API
       delegate_to: localhost
       ansible.builtin.uri:
-        url: "http://{{ ansible_host }}/metrics"
-        return_content: true
-      register: jetkvm_macros__metrics_before
-
-    - name: Park the pre-reboot config-load timestamp
-      when: jetkvm_macros_reboot | bool
-      ansible.builtin.set_fact:
-        jetkvm_macros__reload_epoch_before: >-
-          {{ jetkvm_macros__metrics_before.content
-             | regex_search('(?m)^jetkvm_config_last_reload_success_timestamp_seconds (\S+)$', '\1')
-             | first | default(0) }}
-
-    - name: Reboot the console so jetkvm_app reloads the config
-      when: jetkvm_macros_reboot | bool
-      ansible.builtin.raw: |
-        printf '%s\n' \
-          '#!/bin/sh' \
-          'sleep 3' \
-          '/sbin/reboot' \
-          > /tmp/jetkvm-macros-reboot.sh
-        chmod +x /tmp/jetkvm-macros-reboot.sh
-        start-stop-daemon -S -b -x /tmp/jetkvm-macros-reboot.sh && echo "reboot dispatched"
-      register: jetkvm_macros__reboot
-      changed_when: "'reboot dispatched' in jetkvm_macros__reboot.stdout"
-      failed_when: "'reboot dispatched' not in jetkvm_macros__reboot.stdout"
-
-    # Polled from the CONTROL NODE with plain ssh, for two reasons that each
-    # rule out the obvious alternative:
-    #
-    #   - NOT wait_for_connection. It proves the connection by running the
-    #     `ping` MODULE, which needs python on the target. These devices have
-    #     none (confirmed live 2026-09-10: `ansible -m ping` against
-    #     jetkvm-sdg-02 returns "The module interpreter '/usr/bin/python3'
-    #     was not found", rc 127). It therefore cannot ever succeed here — it
-    #     burns the full timeout and fails on a healthy device.
-    #   - NOT `until`/`retries` on a raw task. Those only re-evaluate
-    #     COMPLETED task results; an AnsibleConnectionFailure returns
-    #     immediately as unreachable without consuming a retry, which is
-    #     exactly what a rebooting host produces.
-    - name: Wait for the console's SSH transport to come back
-      when: jetkvm_macros_reboot | bool
-      delegate_to: localhost
-      vars:
-        jetkvm_macros__identity_opt: >-
-          {{ ('-i ' + ansible_ssh_private_key_file)
-             if ansible_ssh_private_key_file is defined else '' }}
-      # `cmd:` rather than the free-form shorthand: free-form runs the whole
-      # block through ansible's argument splitter, which tracks quotes across
-      # the entire string and dies with "unbalanced jinja2 block or quotes" on
-      # something as innocent as an apostrophe in a comment. `cmd:` is a plain
-      # scalar and skips the splitter entirely.
-      ansible.builtin.shell:
-        cmd: |
-          set -eu
-          ssh_opts="-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {{ jetkvm_macros__identity_opt }}"
-          started=$(date +%s)
-          deadline=$(( started + {{ jetkvm_macros_reboot_timeout | int }} ))
-          # Do not probe straight away: the console is still up for the few
-          # seconds the detached reboot script waits out, and a success there
-          # would mean "not rebooted yet", not "back".
-          sleep 20
-          while [ "$(date +%s)" -lt "$deadline" ]; do
-            if ssh $ssh_opts {{ ansible_user }}@{{ ansible_host }} true 2>/dev/null; then
-              echo "back after $(( $(date +%s) - started ))s"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "console did not answer ssh within {{ jetkvm_macros_reboot_timeout | int }}s" >&2
-          exit 1
-      register: jetkvm_macros__back
-      changed_when: false
-
-    - name: Re-read the config after the reboot
-      check_mode: false
+        url: "{{ jetkvm_macros_api_url }}/api/rpc"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ jetkvm_macros__token }}"
+        body_format: json
+        body:
+          jsonrpc: "2.0"
+          id: 2
+          method: setKeyboardMacros
+          params:
+            params:
+              macros: "{{ jetkvm_macros__merged }}"
+        timeout: "{{ jetkvm_macros_api_timeout }}"
+        status_code: [200]
+      register: jetkvm_macros__set
+      changed_when: true
       no_log: true
-      ansible.builtin.raw: "cat {{ jetkvm_macros_config_path }}"
-      register: jetkvm_macros__verify_raw
-      changed_when: false
-      retries: 5
-      delay: 10
-      until: jetkvm_macros__verify_raw.stdout is search('keyboard_macros')
 
-    - name: Verify the macro set survived the write (and the reboot)
+    - name: Require the write to succeed
       ansible.builtin.assert:
         quiet: true
-        that:
-          - jetkvm_macros__verify_macros | map(attribute='id') | sort
-            == jetkvm_macros__merged | map(attribute='id') | sort
-          - jetkvm_macros__verify_macros == jetkvm_macros__merged
+        that: "'result' in jetkvm_macros__set.json"
         fail_msg: >-
-          {{ inventory_hostname }}'s config does not carry the expected macro
-          set after the write. A backup is in {{ jetkvm_macros_backup_dir }}.
+          {{ inventory_hostname }}: setKeyboardMacros returned
+          {{ jetkvm_macros__set.json.error | default(jetkvm_macros__set.json) }}
+
+    - name: Read the macros back
+      delegate_to: localhost
+      ansible.builtin.uri:
+        url: "{{ jetkvm_macros_api_url }}/api/rpc"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ jetkvm_macros__token }}"
+        body_format: json
+        body: {jsonrpc: "2.0", id: 3, method: getKeyboardMacros}
+        timeout: "{{ jetkvm_macros_api_timeout }}"
+        status_code: [200]
+      register: jetkvm_macros__verify
+      no_log: true
+
+    - name: Verify the console now carries the merged set
+      ansible.builtin.assert:
+        quiet: true
+        that: jetkvm_macros__verify.json.result | default([], true) == jetkvm_macros__merged
+        fail_msg: >-
+          {{ inventory_hostname }}: the console's macros after the write differ
+          from the merged set.
         success_msg: >-
           {{ inventory_hostname }}: {{ jetkvm_macros__merged | length }} macro(s) live
           ({{ jetkvm_macros__merged | map(attribute='id') | list | join(', ') }})
-      vars:
-        jetkvm_macros__verify_macros: >-
-          {{ (jetkvm_macros__verify_raw.stdout | from_json).keyboard_macros
-             | default([], true) }}
-
-    # The strongest available proof, and the only one that asks the FIRMWARE
-    # rather than the filesystem. LoadConfig() bails out early and keeps the
-    # built-in DEFAULTS if json.Unmarshal fails, so a config this role
-    # corrupted would leave a console that boots, answers SSH, and has our
-    # file sitting on disk — while running none of it, password included.
-    # jetkvm_config_* is served outside the web auth, so no cookie is needed.
-    #
-    # Comparing the reload timestamp against its own pre-reboot value, rather
-    # than against the control node's clock, keeps this free of clock-skew
-    # assumptions between a macOS laptop, a CI runner and an armv7l SoC — and
-    # it is what distinguishes "rebooted and re-read the new config" from
-    # "never actually rebooted, still reporting last boot's successful load".
-    - name: Ask the firmware whether it actually loaded the config it just booted
-      when: jetkvm_macros_reboot | bool
-      delegate_to: localhost
-      ansible.builtin.uri:
-        url: "http://{{ ansible_host }}/metrics"
-        return_content: true
-      register: jetkvm_macros__metrics_after
-      retries: 10
-      delay: 10
-      # Deliberately no capture-group extraction inside `until`: a
-      # regex_search group reference ('\1') loses its backslash by the time an
-      # `until` expression is evaluated and the filter rejects it with
-      # "Unknown argument" (live 2026-09-10, ansible-core 2.21.1). The same
-      # expression is fine in a task `vars:` — hence the split with the assert
-      # below, which does the timestamp comparison there.
-      until:
-        - jetkvm_macros__metrics_after.content | default('')
-          is search('(?m)^jetkvm_config_last_reload_successful 1$')
-
-    - name: Confirm the config load happened on THIS boot, not a previous one
-      when: jetkvm_macros_reboot | bool
-      ansible.builtin.assert:
-        quiet: true
-        that: jetkvm_macros__reload_epoch_after | float > jetkvm_macros__reload_epoch_before | float
-        fail_msg: >-
-          {{ inventory_hostname }} reports its last successful config load at
-          {{ jetkvm_macros__reload_epoch_after }}, no later than the {{
-          jetkvm_macros__reload_epoch_before }} seen before the reboot — the console
-          did not actually restart, so it is still running the old macro set.
-        success_msg: >-
-          {{ inventory_hostname }}: firmware re-read the config successfully
-          after the reboot.
-      vars:
-        jetkvm_macros__reload_epoch_after: >-
-          {{ jetkvm_macros__metrics_after.content
-             | regex_search('(?m)^jetkvm_config_last_reload_success_timestamp_seconds (\S+)$', '\1')
-             | first | default(0) }}
-
-  always:
-    - name: Remove the control-node staging dir
-      when: jetkvm_macros__stage.path is defined
-      delegate_to: localhost
-      ansible.builtin.file:
-        path: "{{ jetkvm_macros__stage.path }}"
-        state: absent

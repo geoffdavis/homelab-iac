@@ -74,3 +74,10 @@
   author's deployment (consoles, hosts, addresses), so the files differ and
   an enabled console gets them reinstalled and its catcher restarted on the
   next run.
+- `jetkvm_macros` now works through the JetKVM API (JetKVM 0.5.x app):
+  `getKeyboardMacros` / `setKeyboardMacros` from the control node, read back
+  to verify. No ssh, no file edit, no reboot. New required
+  `jetkvm_macros_api_token` (admin role); new `jetkvm_macros_api_url`
+  (default `http://{{ ansible_host }}`) and `jetkvm_macros_api_timeout`.
+  Removed `jetkvm_macros_config_path`, `_backup_dir`, `_backup_keep`,
+  `_reboot` and `_reboot_timeout`.
