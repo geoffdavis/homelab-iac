@@ -140,7 +140,7 @@
       {%- for st in (m.steps | default([], true)) -%}
       {{- steps.append(st | combine({'delay': st['delay'] | default(jetkvm_macros_min_delay, true)})) -}}
       {%- endfor -%}
-      {{- out.append(m | combine({'sortOrder': m.sortOrder | default(loop.index, true), 'steps': steps})) -}}
+      {{- out.append(m | combine({'sortOrder': m['sortOrder'] if (m['sortOrder'] is defined and m['sortOrder'] is not none) else loop.index, 'steps': steps})) -}}
       {%- endfor -%}
       {{ out }}
 
@@ -154,9 +154,10 @@
       exceeds the firmware limit of {{ jetkvm_macros_max_macros }}.
 
 # setKeyboardMacros rebuilds each step's keys/modifiers by appending to nil
-# slices, so an empty list reads back as null. Compare with both sides
-# normalised (null and [] alike become []), or a macro declaring
-# `modifiers: []` would drift forever.
+# slices, so an empty list reads back as null, and a sortOrder of 0 is left
+# out of the response. Compare with both sides normalised (null and [] alike
+# become [], a missing sortOrder becomes 0), or such macros would drift
+# forever.
 - name: Normalise the existing and merged sets for comparison
   ansible.builtin.set_fact:
     jetkvm_macros__existing_norm: >-
@@ -166,7 +167,7 @@
           {%- for st in (m.steps | default([], true)) -%}
           {{- steps.append(st | combine({'keys': st['keys'] | default([], true), 'modifiers': st['modifiers'] | default([], true)})) -}}
           {%- endfor -%}
-          {{- out.append(m | combine({'steps': steps})) -}}
+          {{- out.append(m | combine({'sortOrder': m['sortOrder'] | default(0, true), 'steps': steps})) -}}
           {%- endfor -%}
           {{ out }}
     jetkvm_macros__merged_norm: >-
@@ -176,7 +177,7 @@
           {%- for st in (m.steps | default([], true)) -%}
           {{- steps.append(st | combine({'keys': st['keys'] | default([], true), 'modifiers': st['modifiers'] | default([], true)})) -}}
           {%- endfor -%}
-          {{- out.append(m | combine({'steps': steps})) -}}
+          {{- out.append(m | combine({'sortOrder': m['sortOrder'] | default(0, true), 'steps': steps})) -}}
           {%- endfor -%}
           {{ out }}
 
@@ -256,7 +257,7 @@
           {%- for st in (m.steps | default([], true)) -%}
           {{- steps.append(st | combine({'keys': st['keys'] | default([], true), 'modifiers': st['modifiers'] | default([], true)})) -}}
           {%- endfor -%}
-          {{- out.append(m | combine({'steps': steps})) -}}
+          {{- out.append(m | combine({'sortOrder': m['sortOrder'] | default(0, true), 'steps': steps})) -}}
           {%- endfor -%}
           {{ out }}
 
