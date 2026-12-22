@@ -1,24 +1,33 @@
 # jetkvm_macros
 
-Reproducible management of the `keyboard_macros` set in a JetKVM OOB
-console's `/userdata/kvm_config.json`. Merges a declared set by `id`,
-backs the file up first, and verifies what landed.
-
-The consoles have no python and no sftp-server, so the play must set
-`gather_facts: false`; the role uses `raw` throughout. Run it with
-`serial: 1` so only one console is rebooting at a time:
+Reproducible management of the keyboard macro set on a JetKVM OOB console.
+Merges a declared set by `id` into the console's macros through the JetKVM
+API (`getKeyboardMacros` / `setKeyboardMacros`), from the control node, and
+reads them back to verify. The app applies and saves the list itself, so
+nothing on the console's filesystem is touched and nothing reboots.
 
 ```yaml
 - name: Reconcile the keyboard macro set on the JetKVM consoles
-  hosts: oob_kvm
+  hosts: jetkvm_consoles
   gather_facts: false
-  serial: 1
   roles:
-    - geoffdavis.homelab.jetkvm_macros
+    - role: geoffdavis.homelab.jetkvm_macros
+      vars:
+        # Resolved in your inventory from your secret store, per console.
+        jetkvm_macros_api_token: "{{ jetkvm_api_token }}"
 ```
 
-`--check` is a real dry run: the read-only tasks run for real and report
-"CHANGE NEEDED" or "already in sync" per console, and nothing is written.
+`--check` is a real dry run: the read runs for real and reports "CHANGE
+NEEDED" or "already in sync" per console, and nothing is written.
+
+## Requirements
+
+- The JetKVM 0.5.x app, with **API access enabled** and a token with the
+  **admin** role (`setKeyboardMacros` needs it). Switching API access on and
+  creating a token are web-UI only on the device: do it in Settings, or, with
+  root ssh, mint the token yourself and write its SHA-256 into
+  `api_access.tokens` in `/userdata/kvm_config.json`, then reboot the console.
+- The control node reaches the console's web port (`jetkvm_macros_api_url`).
 
 ## Motivation
 
@@ -105,112 +114,37 @@ unit may carry macros nobody here knows about, and this role will not eat
 them. Merged macros are appended after the foreign ones; array position is
 cosmetic because the web UI sorts by `sortOrder` before rendering.
 
-Drift is decided by comparing **parsed** macro lists, never file bytes: the
-role re-serializes the whole config and Ansible's `to_nice_json` will never
-agree byte-for-byte with Go's `json.Encoder`, so a byte comparison would
-report a change on every run.
+Drift is decided by comparing the **parsed** macro lists, so key order or
+escaping in the API's JSON never counts as a change.
 
 ## Safety
-
-`kvm_config.json` is the device's **whole** config — password hash, network,
-USB, EDID — not a macro file. Corrupting it on a remote console is how you
-lose the recovery path you keep the console for. So:
 
 1. The declared set is validated on the control node first: unique ids,
    step and key counts, delay range, and every key/modifier name checked
    against the firmware's own tables (`vars/main.yml`). An unknown key name
    is *silently dropped* by the UI's `.filter(Boolean)`, producing a macro
    that appears installed and sends nothing — the single worst outcome, so
-   it fails here instead.
-2. The merged config is rendered to a 0600 control-node temp file, read
-   **back off disk**, re-parsed, and checked to still carry every top-level
-   key the device had. Only then does anything move.
-3. The device's current config is copied into
-   `/userdata/kvm-config-backups/kvm_config.json.<stamp>` (last 10 kept)
-   **before** the write. Deliberately not `<config>.bak` — the firmware's
-   own `SaveBackupConfig()` writes that path during an OTA.
-4. Transfer is `cat`-over-ssh (there is no sftp-server, so `copy`/`template`
-   cannot work) into `<config>.ansible-new`, verified by `sha256sum` on the
-   device against the control node's checksum, and only then `mv`'d into
-   place. Never trust the exit code alone; a stream that dies mid-transfer
-   can still look like success.
-5. After the reboot the config is re-read and the macro set asserted.
+   it fails here instead. (`setKeyboardMacros` validates too, and rejects the
+   whole call on a bad macro.)
+2. `setKeyboardMacros` replaces the whole list, so the role always sends
+   the merge of the console's current list and the declared set, never the
+   declared set alone.
+3. After the write the macros are read back through the API and compared
+   with what was sent.
+4. The token is held in one fact and every API call is `no_log`.
 
-The whole config, including its `hashed_password` and `local_auth_token`,
-does transit the control node to be re-serialized — unavoidable without
-`jq`/python on an armv7l busybox device. It is held in a 0600 temp file
-that is removed in an `always:` block, and the control node already holds
-the SSH key that owns the device, so this is not an escalation. Tasks that
-carry the config are `no_log`.
-
-## Applying: a reboot is required
-
-`jetkvm_app` calls `LoadConfig()` exactly once, guarded by
-`if config != nil { return }`, and exposes no reload RPC or SIGHUP path
-(`config.go`). Its supervisor (`cmd/main.go`) does **not** respawn a killed
-child, so "just restart the app" would leave the console dead. Rebooting
-the console is the only supported way to make a written config take effect;
-`serial: 1` keeps it to one console at a time. Rebooting the JetKVM does
-not touch the NAS behind it — the USB gadget simply re-enumerates.
-
-One live race worth knowing: between the write and the reboot, any settings
-change made in the console's web UI calls `SaveConfig()`, which serializes
-the app's **in-memory** config and would silently drop the freshly written
-macros. Don't drive the web UI during a run.
-
-Set `jetkvm_macros_reboot=false` to stage the config without applying it.
-
-## `wait_for_connection` does not work on this device class
-
-Waiting for the console to come back after the reboot is done by polling
-plain `ssh` from the control node, not with `wait_for_connection`. That
-module looks like the right tool and is not: it proves the connection by
-running the **`ping` module**, which needs a python interpreter on the
-target. These devices have none —
-
-```console
-$ ansible jetkvm-sdg-02 -m ping
-"module_stderr": "/bin/sh: /usr/bin/python3: not found\n"
-"msg": "The module interpreter '/usr/bin/python3' was not found.", "rc": 127
-```
-
-— so it can never succeed here. It burns its entire timeout and then fails,
-on a device that was answering SSH the whole time. Raising the timeout does
-not help; it just makes the failure take longer. (Confirmed live
-2026-09-10, ansible-core 2.21.1.)
-
-`until`/`retries` on a `raw` task is not a substitute either: an
-`AnsibleConnectionFailure` returns immediately as *unreachable* without
-consuming a retry, which is exactly what a rebooting host produces.
-
-## Verification
-
-The role does not trust "the bytes are on disk". `LoadConfig()` silently
-falls back to the built-in **defaults** if `json.Unmarshal` fails, so a
-corrupted config leaves a console that boots, answers SSH, has our file
-sitting right there — and runs none of it. So after the reboot the role
-asks the firmware directly, via the unauthenticated `/metrics` endpoint:
-
-```text
-jetkvm_config_last_reload_successful 1
-jetkvm_config_last_reload_success_timestamp_seconds <epoch>
-```
-
-The timestamp is compared against its own **pre-reboot** value rather than
-against the control node's clock — free of skew assumptions between a
-laptop, a CI runner and an armv7l SoC, and it also catches the case where
-the reboot never actually happened.
+Writing through the API rather than the config file matters: the app keeps
+its config in memory and writes it back on every save, so a file edit is
+only applied by a reboot and can be lost to a web-UI change in between.
 
 ## Variables
 
-See `defaults/main.yml` (the managed set and the write knobs) and
+Required: `jetkvm_macros_api_token` (admin role). See `defaults/main.yml`
+(the managed set, `jetkvm_macros_api_url`, `jetkvm_macros_api_timeout`) and
 `vars/main.yml` (firmware-derived limits and the key/modifier allowlists,
 validated against firmware 0.5.8 / rev `df5dbea`).
 
 ## Related
 
-- The JetKVM netbird-update play in the consuming repository, the other
-  day-2 play for this device class, and the source of the cat-over-ssh,
-  checksum-verify and detached-restart patterns reused here.
-- Connection settings (user, key, host-key policy) belong in the consuming
-  inventory's group_vars for the consoles.
+- The consuming repository's tooling for minting API tokens and its JetKVM
+  provisioning notes.

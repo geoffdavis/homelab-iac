@@ -111,7 +111,7 @@ systemd drop-in also restarts nginx whenever it fails
   pre_tasks:
     - name: Read the IPA admin password once
       ansible.builtin.set_fact:
-        ipa_admin_password: "{{ lookup('community.general.onepassword', 'ipa-admin', field='password', vault='Infrastructure') }}"
+        ipa_admin_password: "{{ secret_ipa_admin_password }}"  # from your secret store, via inventory
       no_log: true
   roles:
     - role: geoffdavis.homelab.freeipa_client
@@ -137,8 +137,8 @@ freeipa_client_hbac_rules:
     hostgroups: [console-servers]
 console_server_ipa_group_members: [alice]
 console_server_authelia_url: https://auth.example.net
-console_server_breakglass_op_vault: Infrastructure
-console_server_breakglass_op_item: console-a-breakglass
+console_server_breakglass_op_vault: "{{ secret_store_vault }}"
+console_server_breakglass_op_item: "{{ secret_breakglass_item }}"
 console_server_consoles:
   - name: node-1
     channel: "A"

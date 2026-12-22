@@ -9,13 +9,14 @@
 # tasks/main.yml, because argument_specs cannot express them.
 argument_specs:
   main:
-    short_description: Manage the keyboard_macros set on a JetKVM OOB console.
+    short_description: Manage the keyboard macro set on a JetKVM OOB console through its API.
     description:
       - >-
-        Merges a declared macro set by `id` into the console's
-        /userdata/kvm_config.json, backing the file up first, validating the
-        rendered JSON on the control node, and verifying the transfer by
-        sha256 on the device. Macros not named in the set are left untouched.
+        Merges a declared macro set by `id` into the console's macros through
+        the JetKVM API (getKeyboardMacros/setKeyboardMacros), from the
+        control node, and reads them back to verify. The app applies and
+        saves the list itself: no file edit, no reboot. Macros not named in
+        the set are left untouched.
       - >-
         Macros are not cosmetic on these devices: the JetKVM virtual keyboard
         taps keys and does not hold modifiers, so a macro is the only way to
@@ -69,28 +70,19 @@ argument_specs:
                 type: int
                 required: false
                 description: Milliseconds to wait after the step's keys are released (50-2000).
-      jetkvm_macros_config_path:
+      jetkvm_macros_api_token:
+        type: str
+        required: true
+        no_log: true
+        description: >-
+          JetKVM API token with the admin role (setKeyboardMacros needs it).
+          Switching API access on and minting tokens are web-UI only on the
+          device; resolve the token once per host from your secret store.
+      jetkvm_macros_api_url:
         type: str
         required: false
-        description: The device's whole-config JSON path (persists across firmware updates).
-      jetkvm_macros_backup_dir:
-        type: str
-        required: false
-        description: >-
-          On-device directory for pre-write backups. Must not be
-          "<config>.bak" — the firmware's own OTA backup owns that name.
-      jetkvm_macros_backup_keep:
+        description: Base URL of the console's web server; the role POSTs to <url>/api/rpc.
+      jetkvm_macros_api_timeout:
         type: int
         required: false
-        description: How many timestamped backups to retain on the device.
-      jetkvm_macros_reboot:
-        type: bool
-        required: false
-        description: >-
-          Reboot the console after a config change. jetkvm_app reads the
-          config once at startup and has no reload path, so `false` leaves
-          the new macros on disk but not in effect.
-      jetkvm_macros_reboot_timeout:
-        type: int
-        required: false
-        description: Seconds to wait for the console's SSH transport after the reboot.
+        description: Seconds to wait for each API call.

@@ -2,41 +2,18 @@
 # defaults/main.yml — jetkvm_macros
 #
 # The fleet-standard `keyboard_macros` set for the JetKVM OOB consoles,
-# plus the knobs for how it gets written. See README.md for why macros are
+# plus where the console's API is. See README.md for why macros are
 # the ONLY way to send a chord to these devices, and for the empirical
 # result behind the single-step SysRq shape below.
 
-# Whole-device config file on the persistent filesystem. `/` is reflashed
-# by every firmware update; `/userdata` is not, which is why the macros
-# survive an update but the netbird init script does not.
-jetkvm_macros_config_path: /userdata/kvm_config.json
+# The console's JetKVM API (POST <url>/api/rpc, JSON-RPC, bearer token).
+# getKeyboardMacros/setKeyboardMacros act on the running app and save its
+# config, so a change is live at once: no file edit, no reboot.
+jetkvm_macros_api_url: "http://{{ ansible_host }}"
+jetkvm_macros_api_timeout: 15
+# Required (set in inventory): jetkvm_macros_api_token, an API token with the
+# admin role (setKeyboardMacros needs it). Resolve it once per host.
 
-# Where the pre-write backups go. Deliberately NOT `<config>.bak`: the
-# firmware's own SaveBackupConfig() writes exactly that path during an OTA
-# (config.go), so using it would mean our backup and the firmware's
-# recovery copy fight over one filename.
-jetkvm_macros_backup_dir: /userdata/kvm-config-backups
-jetkvm_macros_backup_keep: 10
-
-# jetkvm_app loads the config exactly once, at startup: LoadConfig() is
-# guarded by `if config != nil { return }` and there is no SIGHUP/reload
-# path (config.go). A file write therefore does nothing until the app
-# restarts, and the supervisor in cmd/main.go does NOT respawn a killed
-# child — so a reboot is the only supported way to apply this.
-jetkvm_macros_reboot: true
-# The netbird play learned the hard way that this device class can take a
-# long time to come back on the overlay; 600s there, same here.
-jetkvm_macros_reboot_timeout: 600
-
-# ── The managed set ──────────────────────────────────────────────────
-#
-# NAMING RULE (learned the hard way, see README): name a macro after the
-# VT NUMBER or the SysRq LETTER, never after whatever happens to run
-# there. "Console" once pointed at btop because the login had moved to
-# tty3. VT numbers are stable; what runs on them is not.
-#
-# Any macro id NOT listed here is left alone on the device — this set is
-# merged by `id`, not blindly overwritten.
 jetkvm_macros_set:
   # Ctrl+Alt+Fn — VT switching. The operator's own compositor grabs this
   # chord before it ever reaches the KVM when typed into the browser
