@@ -72,6 +72,18 @@
     ipaadmin_password: "{{ freeipa_client__admin_password }}"
     state: present
 
+# The other half of the install step above: once enrolled, sssd is running
+# and sudo can consult it for IPA sudo rules. "files" stays first so local
+# sudoers (the local admin) works when the realm doesn't.
+- name: Let sudo read IPA sudo rules through sssd
+  ansible.builtin.lineinfile:
+    path: /etc/nsswitch.conf
+    regexp: '^sudoers:'
+    line: "sudoers:        files sss"
+  when:
+    - ansible_facts.os_family == 'Debian'
+    - freeipa_client__default_conf.stat.exists or not ansible_check_mode
+
 - name: Realm objects for this host
   ansible.builtin.import_tasks: realm.yml
 
