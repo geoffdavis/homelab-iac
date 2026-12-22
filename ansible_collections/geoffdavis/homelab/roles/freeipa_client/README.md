@@ -40,6 +40,7 @@ an enrolled host: in check mode before the first join they are skipped.
 | `freeipa_client_hostname` | FQDN fact | Name in the realm; also becomes the system hostname. |
 | `freeipa_client_mkhomedir` | `true` | `pam_mkhomedir`. |
 | `freeipa_client_no_ntp` | `true` | Leave time sync alone. |
+| `freeipa_client_extra_packages` | `[]` | Packages realm users need, above all their login shells: sshd refuses a user whose shell is missing. |
 | `freeipa_client_hostgroups` | `[]` | `{name, description}` host groups to join. |
 | `freeipa_client_hbac_rules` | `[]` | `{name, description, groups, hostgroups, services}`; `services` defaults to `[sshd, login]`. |
 | `freeipa_client_check_shadowed_users` | `true` | The local-account check above. |

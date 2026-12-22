@@ -12,6 +12,12 @@
     cache_valid_time: 3600
   when: ansible_facts.os_family == 'Debian'
 
+- name: Install what realm users need on the host
+  ansible.builtin.package:
+    name: "{{ freeipa_client_extra_packages }}"
+    state: present
+  when: freeipa_client_extra_packages | length > 0
+
 - name: Check whether the host is enrolled
   ansible.builtin.stat:
     path: /etc/ipa/default.conf

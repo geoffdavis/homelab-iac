@@ -21,6 +21,10 @@ freeipa_client_mkhomedir: true
 # the host to chrony pointed at the IPA servers.
 freeipa_client_no_ntp: true
 
+# Extra packages realm users need on the host, above all their login
+# shells: sshd refuses a user whose shell doesn't exist.
+freeipa_client_extra_packages: []
+
 # IPA host groups this host is a member of. Each is created if missing and
 # the host is added without removing other members.
 freeipa_client_hostgroups: []

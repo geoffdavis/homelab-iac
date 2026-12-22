@@ -38,6 +38,10 @@ argument_specs:
         type: bool
       freeipa_client_no_ntp:
         type: bool
+      freeipa_client_extra_packages:
+        type: list
+        elements: str
+        description: Packages realm users need, e.g. their login shells (sshd refuses a user whose shell is missing).
       freeipa_client_hostgroups:
         type: list
         elements: dict
