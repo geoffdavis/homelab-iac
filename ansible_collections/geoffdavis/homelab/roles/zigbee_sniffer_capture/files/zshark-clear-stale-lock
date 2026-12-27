@@ -11,6 +11,18 @@
 # that wrote it.
 set -eu
 
+# The ConBee drops off USB for a moment when ZShark closes it, so on a restart
+# its by-id path may not be back yet. If it stays away, fail: systemd retries.
+tries=0
+while [ ! -e "$1" ]; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 20 ]; then
+    echo "$1 is missing; is the ConBee plugged in?" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
 device=$(readlink -f "$1")
 lock=/run/lock/LCK..$(basename "$device")
 [ -f "$lock" ] || exit 0
