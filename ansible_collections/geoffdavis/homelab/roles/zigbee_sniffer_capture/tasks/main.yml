@@ -48,6 +48,15 @@
     - zigbee_sniffer_capture_zshark_user_create
     - ansible_facts.getent_passwd[zigbee_sniffer_capture_zshark_user] is none
 
+- name: Install the stale serial lock cleanup
+  ansible.builtin.copy:
+    src: zshark-clear-stale-lock
+    dest: /usr/local/sbin/zshark-clear-stale-lock
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart zshark
+
 - name: Install the ZShark unit
   ansible.builtin.template:
     src: zshark.service.j2
@@ -92,3 +101,21 @@
   loop:
     - zshark.service
     - zigbee-capture.service
+
+- name: Apply pending restarts before checking the capture
+  ansible.builtin.meta: flush_handlers
+
+# "active" isn't enough: ZShark keeps running when it can't open the port.
+- name: Check that ZShark has the ConBee open
+  ansible.builtin.shell: |
+    set -eu
+    pid=$(systemctl show -p MainPID --value zshark.service)
+    [ -n "$(find "/proc/$pid/fd" -lname "$(readlink -f "$DEVICE")")" ]
+  environment:
+    DEVICE: "{{ zigbee_sniffer_capture_device }}"
+  register: zigbee_sniffer_capture__port_open
+  until: zigbee_sniffer_capture__port_open.rc == 0
+  retries: 10
+  delay: 3
+  changed_when: false
+  when: not ansible_check_mode

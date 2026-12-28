@@ -6,6 +6,7 @@ Wants=dev-ttyACM0.device
 [Service]
 User={{ zigbee_sniffer_capture_zshark_user }}
 Environment=QT_QPA_PLATFORM=offscreen
+ExecStartPre=+/usr/local/sbin/zshark-clear-stale-lock {{ zigbee_sniffer_capture_device }}
 ExecStart=/usr/bin/zshark --auto-connect=1 --com-port={{ zigbee_sniffer_capture_device }} --auto-start={{ zigbee_sniffer_capture_channel }} --remote-ip=127.0.0.1
 Restart=always
 RestartSec=10

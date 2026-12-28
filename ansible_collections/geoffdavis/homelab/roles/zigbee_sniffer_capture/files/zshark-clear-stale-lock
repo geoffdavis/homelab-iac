@@ -1,0 +1,37 @@
+#!/bin/sh
+# Installed by the geoffdavis.homelab.zigbee_sniffer_capture role.
+#
+# ZShark (Qt) locks its serial port with /run/lock/LCK..<tty> and leaves the
+# file behind when it is killed. Qt normally clears a dead lock itself, but
+# /run/lock is sticky: if the account ZShark runs as has changed, it can't
+# remove the old account's file, never opens the port, and records nothing
+# while the service still looks active. Runs as root before ZShark starts.
+#
+# Same rule as Qt's: the lock is live only if its PID still runs the program
+# that wrote it.
+set -eu
+
+# The ConBee drops off USB for a moment when ZShark closes it, so on a restart
+# its by-id path may not be back yet. If it stays away, fail: systemd retries.
+tries=0
+while [ ! -e "$1" ]; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 20 ]; then
+    echo "$1 is missing; is the ConBee plugged in?" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
+device=$(readlink -f "$1")
+lock=/run/lock/LCK..$(basename "$device")
+[ -f "$lock" ] || exit 0
+
+pid=$(sed -n 1p "$lock" | tr -dc 0-9)
+app=$(sed -n 2p "$lock")
+if [ -n "$pid" ] && [ -r "/proc/$pid/comm" ] && [ "$(cat "/proc/$pid/comm")" = "$app" ]; then
+  echo "$lock is held by $app ($pid); leaving it" >&2
+  exit 0
+fi
+rm -f "$lock"
+echo "removed stale $lock (${app:-unknown} ${pid:-no pid})"

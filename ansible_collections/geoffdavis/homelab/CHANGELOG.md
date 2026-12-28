@@ -89,3 +89,6 @@
   example names. No change to what the role renders for a given input.
   Read-only queries now carry `check_mode: false`, so `--check` works (it
   failed at the image-cache mountpoint check before).
+- `zigbee_sniffer_capture` clears a dead serial lock before each ZShark start
+  (a lock left by a different account stopped the capture while the service
+  stayed active), and fails if ZShark doesn't open the ConBee.

@@ -17,6 +17,12 @@ system account in `dialout` that the role creates if it doesn't exist
 (an existing account is left as it is), unless
 `zigbee_sniffer_capture_zshark_user_create` is false.
 
+Before each start, `zshark-clear-stale-lock` removes a dead
+`/run/lock/LCK..<tty>`. ZShark leaves one behind when it is killed, and can't
+clear one written by a different account, so changing
+`zigbee_sniffer_capture_zshark_user` used to stop the capture while the service
+stayed active. The role ends by checking that ZShark has the ConBee open.
+
 Restarting either service (a unit change) leaves a few seconds' gap; the
 previous ring is kept.
 
